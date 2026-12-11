@@ -1,0 +1,2915 @@
+diff --git a/PATRON-BASLAT.bat b/PATRON-BASLAT.bat
+new file mode 100644
+index 0000000..b444280
+--- /dev/null
++++ b/PATRON-BASLAT.bat
+@@ -0,0 +1,87 @@
++@echo off
++setlocal EnableExtensions
++chcp 65001 >nul
++cd /d "%~dp0"
++title Patron
++echo.
++echo  ========== PATRON ==========
++echo.
++set "PDIR=%USERPROFILE%\.patron"
++if not exist "%PDIR%" mkdir "%PDIR%"
++
++where uv >nul 2>nul
++if not errorlevel 1 goto :uvvar
++echo [1/4] Kurulum araci indiriliyor, lutfen bekleyin...
++powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex"
++set "PATH=%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%PATH%"
++where uv >nul 2>nul
++if errorlevel 1 goto :hata
++
++:uvvar
++if exist ".venv\Scripts\patron.exe" goto :anahtarkontrol
++echo [2/4] Patron kuruluyor. Ilk seferde 5-10 dakika surebilir, pencereyi kapatmayin...
++uv venv --python 3.12 .venv
++if errorlevel 1 goto :hata
++uv pip install --python ".venv\Scripts\python.exe" -e ".[server,inference-cloud]"
++if errorlevel 1 goto :hata
++
++:anahtarkontrol
++if exist "%PDIR%\env.bat" goto :baslat
++echo.
++echo [3/4] Patron'un konusabilmesi icin bir yapay zeka API anahtari gerekir.
++echo       Anthropic (sk-ant-...), OpenAI (sk-...) veya Google Gemini (AIza...) anahtari olabilir.
++echo.
++set "KEY="
++set /p KEY=Anahtarinizi buraya yapistirin ve Enter'a basin: 
++if "%KEY%"=="" goto :hata
++echo %KEY%| findstr /b /c:"sk-ant-" >nul
++if not errorlevel 1 goto :anthropic
++echo %KEY%| findstr /b /c:"AIza" >nul
++if not errorlevel 1 goto :gemini
++echo %KEY%| findstr /b /c:"sk-" >nul
++if not errorlevel 1 goto :openai
++echo Anahtar tanınmadi. sk-ant-, sk- veya AIza ile baslamali.
++goto :hata
++
++:anthropic
++>"%PDIR%\env.bat" echo set "ANTHROPIC_API_KEY=%KEY%"
++set "MODEL=claude-sonnet-4-6"
++goto :ayaryaz
++:openai
++>"%PDIR%\env.bat" echo set "OPENAI_API_KEY=%KEY%"
++set "MODEL=gpt-4o"
++goto :ayaryaz
++:gemini
++>"%PDIR%\env.bat" echo set "GEMINI_API_KEY=%KEY%"
++set "MODEL=gemini-2.5-flash"
++
++:ayaryaz
++if exist "%USERPROFILE%\.openjarvis\config.toml" goto :baslat
++if not exist "%USERPROFILE%\.openjarvis" mkdir "%USERPROFILE%\.openjarvis"
++>"%USERPROFILE%\.openjarvis\config.toml" (
++  echo [engine]
++  echo default = "cloud"
++  echo.
++  echo [intelligence]
++  echo default_model = "%MODEL%"
++  echo.
++  echo [agent]
++  echo default_agent = "simple"
++)
++
++:baslat
++call "%PDIR%\env.bat"
++echo.
++echo [4/4] Patron aciliyor. Tarayicida http://127.0.0.1:8000 adresi acilacak.
++echo       Patron'u kullanirken BU PENCEREYI KAPATMAYIN. Kapatmak icin pencereyi kapatin.
++echo.
++start "" cmd /c "timeout /t 8 /nobreak >nul & start http://127.0.0.1:8000"
++".venv\Scripts\patron.exe" serve --port 8000
++pause
++exit /b 0
++
++:hata
++echo.
++echo Bir sorun olustu. Bu penceredeki yazilari kopyalayip Claude'a gonderin.
++pause
++exit /b 1
+diff --git a/PATRON-BASLAT.command b/PATRON-BASLAT.command
+new file mode 100755
+index 0000000..d8dbdfb
+--- /dev/null
++++ b/PATRON-BASLAT.command
+@@ -0,0 +1,44 @@
++#!/bin/bash
++# Patron tek tikla kurulum ve baslatma (Mac / Linux)
++cd "$(dirname "$0")" || exit 1
++PDIR="$HOME/.patron"; mkdir -p "$PDIR"
++echo; echo " ========== PATRON =========="; echo
++fail() { echo; echo "Bir sorun olustu. Bu penceredeki yazilari kopyalayip Claude'a gonderin."; read -r -p "Kapatmak icin Enter..."; exit 1; }
++
++export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
++if ! command -v uv >/dev/null 2>&1; then
++  echo "[1/4] Kurulum araci indiriliyor..."
++  curl -LsSf https://astral.sh/uv/install.sh | sh || fail
++  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
++  command -v uv >/dev/null 2>&1 || fail
++fi
++
++if [ ! -x ".venv/bin/patron" ]; then
++  echo "[2/4] Patron kuruluyor. Ilk seferde 5-10 dakika surebilir, pencereyi kapatmayin..."
++  uv venv --python 3.12 .venv || fail
++  uv pip install --python .venv/bin/python -e ".[server,inference-cloud]" || fail
++fi
++
++if [ ! -f "$PDIR/env.sh" ]; then
++  echo; echo "[3/4] Patron'un konusabilmesi icin bir yapay zeka API anahtari gerekir."
++  echo "      Anthropic (sk-ant-...), OpenAI (sk-...) veya Google Gemini (AIza...) anahtari olabilir."; echo
++  read -r -s -p "Anahtarinizi yapistirin ve Enter'a basin (yazilanlar gorunmez): " KEY; echo
++  case "$KEY" in
++    sk-ant-*) VAR=ANTHROPIC_API_KEY; MODEL=claude-sonnet-4-6 ;;
++    AIza*)    VAR=GEMINI_API_KEY;    MODEL=gemini-2.5-flash ;;
++    sk-*)     VAR=OPENAI_API_KEY;    MODEL=gpt-4o ;;
++    *) echo "Anahtar taninmadi (sk-ant-, sk- veya AIza ile baslamali)."; fail ;;
++  esac
++  ( umask 077; printf 'export %s=%q\n' "$VAR" "$KEY" > "$PDIR/env.sh" )
++  if [ ! -f "$HOME/.openjarvis/config.toml" ]; then
++    mkdir -p "$HOME/.openjarvis"
++    printf '[engine]\ndefault = "cloud"\n\n[intelligence]\ndefault_model = "%s"\n\n[agent]\ndefault_agent = "simple"\n' "$MODEL" > "$HOME/.openjarvis/config.toml"
++  fi
++fi
++
++# shellcheck disable=SC1091
++. "$PDIR/env.sh"
++echo; echo "[4/4] Patron aciliyor: http://127.0.0.1:8000"
++echo "      Kullanirken BU PENCEREYI KAPATMAYIN."; echo
++( sleep 8; (open http://127.0.0.1:8000 || xdg-open http://127.0.0.1:8000) >/dev/null 2>&1 ) &
++exec .venv/bin/patron serve --port 8000
+diff --git a/frontend/index.html b/frontend/index.html
+index eeced65..84a25e8 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -4,10 +4,10 @@
+   <meta charset="UTF-8" />
+   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+   <meta name="theme-color" content="#070b11" />
+-  <meta name="description" content="OpenJarvis — on-device AI assistant" />
++  <meta name="description" content="Patron — kişisel yapay zekâ asistanı" />
+   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+   <link rel="icon" href="/favicon.ico" />
+-  <title>OpenJarvis</title>
++  <title>Patron</title>
+ </head>
+ <body>
+   <div id="root"></div>
+diff --git a/frontend/src/components/Chat/InputArea.tsx b/frontend/src/components/Chat/InputArea.tsx
+index 97a78df..04dcb1b 100644
+--- a/frontend/src/components/Chat/InputArea.tsx
++++ b/frontend/src/components/Chat/InputArea.tsx
+@@ -600,7 +600,7 @@ export function InputArea() {
+           value={input}
+           onChange={(e) => setInput(e.target.value)}
+           onKeyDown={handleKeyDown}
+-          placeholder={selectedModel ? 'Message OpenJarvis...' : 'Pick a model first (⌘K)...'}
++          placeholder={selectedModel ? 'Patron\'a yazın...' : 'Önce bir model seçin (⌘K)...'}
+           rows={1}
+           className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed"
+           style={{ color: 'var(--color-text)', maxHeight: '200px' }}
+diff --git a/frontend/src/components/CommandPalette.tsx b/frontend/src/components/CommandPalette.tsx
+index 1b06804..3fb5b96 100644
+--- a/frontend/src/components/CommandPalette.tsx
++++ b/frontend/src/components/CommandPalette.tsx
+@@ -577,7 +577,7 @@ export function CommandPalette() {
+           ) : tab === 'catalogue' ? (
+             <span>Models are downloaded from the Ollama registry</span>
+           ) : (
+-            <span>API keys are stored locally and never sent to OpenJarvis servers</span>
++            <span>API keys are stored locally and never sent to Patron servers</span>
+           )}
+         </div>
+       </div>
+diff --git a/frontend/src/components/InferenceSourceSetup.tsx b/frontend/src/components/InferenceSourceSetup.tsx
+index b77e884..acab15c 100644
+--- a/frontend/src/components/InferenceSourceSetup.tsx
++++ b/frontend/src/components/InferenceSourceSetup.tsx
+@@ -185,7 +185,7 @@ export function OllamaConsent({
+             Allow local model setup?
+           </h2>
+           <p className="text-sm leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
+-            OpenJarvis will start Ollama and may download one model selected for this computer. Model downloads can use several gigabytes of disk space and network data.
++            Patron will start Ollama and may download one model selected for this computer. Model downloads can use several gigabytes of disk space and network data.
+           </p>
+         </div>
+       </div>
+@@ -269,7 +269,7 @@ export function CustomEndpointSetup({
+             Connect your server
+           </h2>
+           <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+-            OpenJarvis will connect only after you submit this form. Ollama will not start or download models.
++            Patron will connect only after you submit this form. Ollama will not start or download models.
+           </p>
+         </div>
+         <label className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+diff --git a/frontend/src/components/Layout.tsx b/frontend/src/components/Layout.tsx
+index 073af28..d2bcf96 100644
+--- a/frontend/src/components/Layout.tsx
++++ b/frontend/src/components/Layout.tsx
+@@ -44,7 +44,7 @@ export function Layout() {
+             className="w-1.5 h-1.5 rounded-full shrink-0"
+             style={{ background: 'var(--color-error)' }}
+           />
+-          <span>Cannot reach OpenJarvis backend</span>
++          <span>Patron sunucusuna ulaşılamıyor</span>
+           <button
+             onClick={() => navigate('/settings')}
+             className="text-sm underline cursor-pointer ml-auto shrink-0"
+diff --git a/frontend/src/components/SetupScreen.tsx b/frontend/src/components/SetupScreen.tsx
+index 1ea468c..cfcfa37 100644
+--- a/frontend/src/components/SetupScreen.tsx
++++ b/frontend/src/components/SetupScreen.tsx
+@@ -174,7 +174,7 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
+             <Cpu size={32} />
+           </div>
+           <h1 className="text-2xl font-bold mb-1" style={{ color: 'var(--color-text)' }}>
+-            OpenJarvis
++            Patron
+           </h1>
+           <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+             {!statusChecked
+diff --git a/frontend/src/components/setup/SourceConnectFlow.tsx b/frontend/src/components/setup/SourceConnectFlow.tsx
+index cc55fce..d926c33 100644
+--- a/frontend/src/components/setup/SourceConnectFlow.tsx
++++ b/frontend/src/components/setup/SourceConnectFlow.tsx
+@@ -231,7 +231,7 @@ function LocalPanel({
+     <div className="flex flex-col gap-4">
+       <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+         {displayName} reads data directly from your Mac. Make sure the app is installed and
+-        Full Disk Access is granted to OpenJarvis in System Settings.
++        Full Disk Access is granted to Patron in System Settings.
+       </p>
+       <div
+         className="px-4 py-3 rounded-lg text-sm"
+@@ -241,7 +241,7 @@ function LocalPanel({
+         }}
+       >
+         <strong>System Settings</strong> → Privacy &amp; Security → Full Disk Access →
+-        enable OpenJarvis
++        enable Patron
+       </div>
+       <button
+         onClick={() => onConnect({})}
+diff --git a/frontend/src/lib/api.ts b/frontend/src/lib/api.ts
+index 26252b4..6067cc0 100644
+--- a/frontend/src/lib/api.ts
++++ b/frontend/src/lib/api.ts
+@@ -1137,7 +1137,7 @@ export async function getMemoryStats(): Promise<MemoryStats> {
+   try {
+     res = await apiFetch(`/v1/memory/stats`);
+   } catch {
+-    throw new Error('Could not reach the OpenJarvis API. Check the server status and API URL, then retry.');
++    throw new Error('Could not reach the Patron API. Check the server status and API URL, then retry.');
+   }
+   if (!res.ok) {
+     const detail = await memoryErrorDetail(res, 'Memory status request failed');
+diff --git a/frontend/src/pages/AgentsPage.tsx b/frontend/src/pages/AgentsPage.tsx
+index e9cfb12..48ab808 100644
+--- a/frontend/src/pages/AgentsPage.tsx
++++ b/frontend/src/pages/AgentsPage.tsx
+@@ -2374,11 +2374,11 @@ const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
+     setupSteps: [
+       '1. Go to api.slack.com/apps → click "Create New App" → choose "From an app manifest"',
+       '2. Select your workspace. When asked for the manifest format, choose JSON. Then paste the manifest below (click "Copy" to copy it):',
+-      'COPYABLE:{"display_information":{"name":"OpenJarvis"},"features":{"app_home":{"home_tab_enabled":true,"messages_tab_enabled":true,"messages_tab_read_only_enabled":false},"bot_user":{"display_name":"OpenJarvis","always_online":true}},"oauth_config":{"scopes":{"bot":["chat:write","im:write","im:read","im:history","mpim:read","mpim:history","users:read","channels:read","channels:history","channels:join","groups:read","groups:history","app_mentions:read"]}},"settings":{"event_subscriptions":{"bot_events":["message.im"]},"socket_mode_enabled":true}}',
++      'COPYABLE:{"display_information":{"name":"Patron"},"features":{"app_home":{"home_tab_enabled":true,"messages_tab_enabled":true,"messages_tab_read_only_enabled":false},"bot_user":{"display_name":"Patron","always_online":true}},"oauth_config":{"scopes":{"bot":["chat:write","im:write","im:read","im:history","mpim:read","mpim:history","users:read","channels:read","channels:history","channels:join","groups:read","groups:history","app_mentions:read"]}},"settings":{"event_subscriptions":{"bot_events":["message.im"]},"socket_mode_enabled":true}}',
+       '3. Click "Next" → review the summary → click "Create". Then go to "Install App" in the left sidebar → click "Install to Workspace" → click "Allow"',
+       '4. In the left sidebar, click "OAuth & Permissions". Copy the "Bot User OAuth Token" (starts with xoxb-...)',
+       '5. In the left sidebar, click "Basic Information" → scroll to "App-Level Tokens" → click "Generate Token and Scopes" → name it "socket" → click "Add Scope" → select "connections:write" → click "Generate" → copy the token (starts with xapp-...)',
+-      '6. (Optional) Still in "Basic Information", scroll to "Display Information" → upload the OpenJarvis icon as the app icon',
++      '6. (Optional) Still in "Basic Information", scroll to "Display Information" → upload the Patron icon as the app icon',
+       '7. Paste both tokens below and click Connect',
+     ],
+     fields: [
+@@ -2386,7 +2386,7 @@ const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
+       { key: 'app_token', label: 'App Token', placeholder: 'xapp-...', type: 'password', required: true },
+     ],
+     activeLabel: () => 'Connected to Slack',
+-    howToUse: () => 'Open Slack and DM @OpenJarvis to talk to your agent.',
++    howToUse: () => 'Open Slack and DM @Patron to talk to your agent.',
+   },
+ ];
+ 
+diff --git a/frontend/src/pages/DataSourcesPage.tsx b/frontend/src/pages/DataSourcesPage.tsx
+index 94efdd1..ef4ceb6 100644
+--- a/frontend/src/pages/DataSourcesPage.tsx
++++ b/frontend/src/pages/DataSourcesPage.tsx
+@@ -823,7 +823,7 @@ export function SyncStatusDisplay({
+       </div>
+       {hasSynced && connectorId === 'slack' && (
+         <div style={{ fontSize: 10, color: 'var(--color-text-tertiary)', marginTop: 4 }}>
+-          Tip: invite the bot to channels with /invite @OpenJarvis, then re-sync
++          Tip: invite the bot to channels with /invite @Patron, then re-sync
+         </div>
+       )}
+       {syncError && (
+@@ -1355,11 +1355,11 @@ const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
+     setupSteps: [
+       '1. Go to api.slack.com/apps \u2192 click "Create New App" \u2192 choose "From an app manifest"',
+       '2. Select your workspace. When asked for the manifest format, choose JSON. Then paste the manifest below (click "Copy" to copy it):',
+-      'COPYABLE:{"display_information":{"name":"OpenJarvis"},"features":{"app_home":{"home_tab_enabled":true,"messages_tab_enabled":true,"messages_tab_read_only_enabled":false},"bot_user":{"display_name":"OpenJarvis","always_online":true}},"oauth_config":{"scopes":{"bot":["chat:write","im:write","im:read","im:history","mpim:read","mpim:history","users:read","channels:read","channels:history","channels:join","groups:read","groups:history","app_mentions:read"]}},"settings":{"event_subscriptions":{"bot_events":["message.im"]},"socket_mode_enabled":true}}',
++      'COPYABLE:{"display_information":{"name":"Patron"},"features":{"app_home":{"home_tab_enabled":true,"messages_tab_enabled":true,"messages_tab_read_only_enabled":false},"bot_user":{"display_name":"Patron","always_online":true}},"oauth_config":{"scopes":{"bot":["chat:write","im:write","im:read","im:history","mpim:read","mpim:history","users:read","channels:read","channels:history","channels:join","groups:read","groups:history","app_mentions:read"]}},"settings":{"event_subscriptions":{"bot_events":["message.im"]},"socket_mode_enabled":true}}',
+       '3. Click "Next" \u2192 review the summary \u2192 click "Create". Then go to "Install App" in the left sidebar \u2192 click "Install to Workspace" \u2192 click "Allow"',
+       '4. In the left sidebar, click "OAuth & Permissions". Copy the "Bot User OAuth Token" (starts with xoxb-...)',
+       '5. In the left sidebar, click "Basic Information" \u2192 scroll to "App-Level Tokens" \u2192 click "Generate Token and Scopes" \u2192 name it "socket" \u2192 click "Add Scope" \u2192 select "connections:write" \u2192 click "Generate" \u2192 copy the token (starts with xapp-...)',
+-      '6. (Optional) Still in "Basic Information", scroll to "Display Information" \u2192 upload the OpenJarvis icon as the app icon',
++      '6. (Optional) Still in "Basic Information", scroll to "Display Information" \u2192 upload the Patron icon as the app icon',
+       '7. Paste both tokens below and click Connect',
+     ],
+     fields: [
+@@ -1367,7 +1367,7 @@ const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
+       { key: 'app_token', label: 'App Token', placeholder: 'xapp-...', type: 'password', required: true },
+     ],
+     activeLabel: () => 'Connected to Slack',
+-    howToUse: () => 'Open Slack and DM @OpenJarvis to talk to your agent.',
++    howToUse: () => 'Open Slack and DM @Patron to talk to your agent.',
+   },
+ ];
+ 
+diff --git a/frontend/src/pages/SettingsPage.tsx b/frontend/src/pages/SettingsPage.tsx
+index 716f3c3..9e0fa9a 100644
+--- a/frontend/src/pages/SettingsPage.tsx
++++ b/frontend/src/pages/SettingsPage.tsx
+@@ -480,7 +480,7 @@ export function SettingsPage() {
+         <div className="flex flex-col gap-4">
+           {/* Appearance */}
+           <Section title="Appearance">
+-            <SettingRow label="Theme" description="Choose how OpenJarvis looks">
++            <SettingRow label="Theme" description="Choose how Patron looks">
+               <div className="flex gap-1 p-0.5 rounded-lg" style={{ background: 'var(--color-bg-secondary)' }}>
+                 {themeOptions.map((opt) => {
+                   const isActive = settings.theme === opt.value;
+@@ -979,10 +979,10 @@ export function SettingsPage() {
+           <Section title="About">
+             <div className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+               <p className="mb-2">
+-                <span className="font-semibold" style={{ color: 'var(--color-text)' }}>OpenJarvis</span> — Programming abstractions for on-device AI.
++                <span className="font-semibold" style={{ color: 'var(--color-text)' }}>Patron</span> — Kişisel yapay zekâ asistanı.
+               </p>
+               <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+-                Part of Intelligence Per Watt, a research initiative at Stanford SAIL.
++                Altyapı: OpenJarvis (Stanford SAIL, Apache 2.0 lisansı) üzerine kuruludur.
+               </p>
+               <div className="flex gap-3 mt-3 text-xs">
+                 <a
+diff --git a/frontend/src/types/connectors.ts b/frontend/src/types/connectors.ts
+index 0a41173..cd1e101 100644
+--- a/frontend/src/types/connectors.ts
++++ b/frontend/src/types/connectors.ts
+@@ -122,7 +122,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+     unitLabel: 'emails',
+     steps: [
+       {
+-        label: 'Make sure 2-Step Verification is enabled, then generate a 16-character App Password (Mail / Other / "OpenJarvis"). Paste it below \u2014 spaces are fine, and use the app password, not your regular Gmail password.',
++        label: 'Make sure 2-Step Verification is enabled, then generate a 16-character App Password (Mail / Other / "Patron"). Paste it below \u2014 spaces are fine, and use the app password, not your regular Gmail password.',
+         url: 'https://myaccount.google.com/apppasswords',
+         urlLabel: 'How to get an app password \u2192',
+       },
+@@ -193,7 +193,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+     unitLabel: 'messages',
+     steps: [
+       {
+-        label: 'Go to api.slack.com/apps and click "Create New App" → choose "From scratch". Name it "OpenJarvis" and pick your workspace',
++        label: 'Go to api.slack.com/apps and click "Create New App" → choose "From scratch". Name it "Patron" and pick your workspace',
+         url: 'https://api.slack.com/apps',
+         urlLabel: 'Open Slack Apps',
+       },
+@@ -210,7 +210,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+         label: 'Paste the user token below. Sync indexes every channel, private channel, DM, and group DM you have access to — no need to invite anything to channels',
+       },
+       {
+-        label: '(Optional) Set the app icon: in the left sidebar click "Basic Information" → scroll to "Display Information" → upload the OpenJarvis logo',
++        label: '(Optional) Set the app icon: in the left sidebar click "Basic Information" → scroll to "Display Information" → upload the Patron logo',
+         url: 'https://github.com/open-jarvis/OpenJarvis/blob/main/assets/openjarvis-slack-icon.jpg',
+         urlLabel: 'Download icon',
+       },
+@@ -230,7 +230,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+     unitLabel: 'pages',
+     steps: [
+       {
+-        label: 'Go to notion.so/profile/integrations → click "+ New integration". Name it "OpenJarvis", select your workspace, and click Submit',
++        label: 'Go to notion.so/profile/integrations → click "+ New integration". Name it "Patron", select your workspace, and click Submit',
+         url: 'https://www.notion.so/profile/integrations',
+         urlLabel: 'Open Notion Integrations',
+       },
+@@ -238,7 +238,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+         label: 'Copy the "Internal Integration Secret" (starts with ntn_) and paste it below',
+       },
+       {
+-        label: 'To share ALL your pages at once: open any top-level page → click "..." (top right) → "Connections" → "Add connections" → search "OpenJarvis" → click it. This shares the page and all its sub-pages. Repeat for each top-level page, or share your entire workspace by doing this on every root page',
++        label: 'To share ALL your pages at once: open any top-level page → click "..." (top right) → "Connections" → "Add connections" → search "Patron" → click it. This shares the page and all its sub-pages. Repeat for each top-level page, or share your entire workspace by doing this on every root page',
+       },
+       {
+         label: 'Tip: if you have a single top-level page that contains everything, sharing just that one page will share all nested sub-pages automatically',
+@@ -282,7 +282,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+         label: 'Click the "+" button at the bottom of the list. Navigate to Applications → Utilities → select "Terminal.app" (or iTerm2/Warp if you use those). If you\'re using the desktop app, also add "OpenJarvis.app" from Applications',
+       },
+       {
+-        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart OpenJarvis). iMessage data will be detected automatically — no credentials needed',
++        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart Patron). iMessage data will be detected automatically — no credentials needed',
+       },
+     ],
+   },
+@@ -304,7 +304,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+         label: 'Alternatively, open Finder → navigate to your vault folder (it contains a hidden .obsidian directory). Right-click the folder → "Copy as Pathname" to get the full path',
+       },
+       {
+-        label: 'Paste the full path below. OpenJarvis will index all .md files in the vault',
++        label: 'Paste the full path below. Patron will index all .md files in the vault',
+       },
+     ],
+     inputFields: [
+@@ -322,7 +322,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+     unitLabel: 'files',
+     steps: [
+       {
+-        label: 'Go to Google Cloud Console → create a new project (or select an existing one). Give it any name (e.g. "OpenJarvis")',
++        label: 'Go to Google Cloud Console → create a new project (or select an existing one). Give it any name (e.g. "Patron")',
+         url: 'https://console.cloud.google.com/projectcreate',
+         urlLabel: 'Create Project',
+       },
+@@ -332,7 +332,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+         urlLabel: 'Enable Drive API',
+       },
+       {
+-        label: 'Create OAuth credentials: go to Credentials (link below) → click "+ Create Credentials" → choose "OAuth client ID" → Application type: "Web application". Under "Authorized redirect URIs" add this server\'s callback (e.g. http://localhost:1313/v1/connectors/gdrive/oauth/callback — match the host/port your OpenJarvis server is bound to) → click "Create".',
++        label: 'Create OAuth credentials: go to Credentials (link below) → click "+ Create Credentials" → choose "OAuth client ID" → Application type: "Web application". Under "Authorized redirect URIs" add this server\'s callback (e.g. http://localhost:1313/v1/connectors/gdrive/oauth/callback — match the host/port your Patron server is bound to) → click "Create".',
+         url: 'https://console.cloud.google.com/apis/credentials',
+         urlLabel: 'Open Credentials',
+       },
+@@ -431,7 +431,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+         label: 'Click the "+" button at the bottom of the list. Navigate to Applications → Utilities → select "Terminal.app" (or iTerm2/Warp if you use those). If you\'re using the desktop app, also add "OpenJarvis.app" from Applications',
+       },
+       {
+-        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart OpenJarvis). Apple Notes will be detected automatically — no credentials needed',
++        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart Patron). Apple Notes will be detected automatically — no credentials needed',
+       },
+     ],
+   },
+@@ -452,7 +452,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+         label: 'Click the "+" button at the bottom of the list. Navigate to Applications → Utilities → select "Terminal.app" (or iTerm2/Warp if you use those). If you\'re using the desktop app, also add "OpenJarvis.app" from Applications',
+       },
+       {
+-        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart OpenJarvis). Apple Contacts will be detected automatically — no credentials needed',
++        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart Patron). Apple Contacts will be detected automatically — no credentials needed',
+       },
+     ],
+   },
+@@ -467,7 +467,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+     unitLabel: 'emails',
+     steps: [
+       {
+-        label: 'Go to the Azure Portal → App Registrations → click "+ New registration". Name it "OpenJarvis", select "Accounts in this organizational directory only", and click Register',
++        label: 'Go to the Azure Portal → App Registrations → click "+ New registration". Name it "Patron", select "Accounts in this organizational directory only", and click Register',
+         url: 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade',
+         urlLabel: 'Open Azure App Registrations',
+       },
+@@ -497,7 +497,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
+     unitLabel: 'files',
+     steps: [
+       {
+-        label: 'Go to the Dropbox App Console and click "Create app". Choose "Scoped access" → "Full Dropbox" → give it a name (e.g. "OpenJarvis") → click "Create app"',
++        label: 'Go to the Dropbox App Console and click "Create app". Choose "Scoped access" → "Full Dropbox" → give it a name (e.g. "Patron") → click "Create app"',
+         url: 'https://www.dropbox.com/developers/apps/create',
+         urlLabel: 'Open Dropbox App Console',
+       },
+diff --git a/frontend/tsconfig.tsbuildinfo b/frontend/tsconfig.tsbuildinfo
+index b82f31f..3bc2114 100644
+--- a/frontend/tsconfig.tsbuildinfo
++++ b/frontend/tsconfig.tsbuildinfo
+@@ -1 +1 @@
+-{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/approvalbell.tsx","./src/components/commandpalette.tsx","./src/components/errorboundary.tsx","./src/components/layout.tsx","./src/components/optinmodal.tsx","./src/components/setupscreen.tsx","./src/components/systempulse.tsx","./src/components/chat/audioplayer.tsx","./src/components/chat/chatarea.tsx","./src/components/chat/inputarea.tsx","./src/components/chat/messagebubble.tsx","./src/components/chat/micbutton.tsx","./src/components/chat/researchtimeline.tsx","./src/components/chat/streamingdots.tsx","./src/components/chat/systempanel.tsx","./src/components/chat/toolcallcard.tsx","./src/components/chat/xrayfooter.tsx","./src/components/dashboard/costcomparison.tsx","./src/components/dashboard/energydashboard.tsx","./src/components/dashboard/tracedebugger.tsx","./src/components/sidebar/conversationlist.tsx","./src/components/sidebar/sidebar.tsx","./src/components/setup/ingestdashboard.tsx","./src/components/setup/readyscreen.tsx","./src/components/setup/setupwizard.tsx","./src/components/setup/sourceconnectflow.tsx","./src/components/setup/sourcepicker.tsx","./src/components/ui/button.tsx","./src/components/ui/dialog.tsx","./src/components/ui/input.tsx","./src/components/ui/select.tsx","./src/components/ui/sonner.tsx","./src/components/ui/tooltip.tsx","./src/hooks/usespeech.ts","./src/lib/analytics.ts","./src/lib/api.ts","./src/lib/connectors-api.ts","./src/lib/deep-link.ts","./src/lib/profanity.ts","./src/lib/rehype-citations.ts","./src/lib/sse.ts","./src/lib/store.ts","./src/lib/useagentevents.ts","./src/lib/utils.ts","./src/pages/agentspage.tsx","./src/pages/chatpage.tsx","./src/pages/dashboardpage.tsx","./src/pages/datasourcespage.tsx","./src/pages/getstartedpage.tsx","./src/pages/logspage.tsx","./src/pages/settingspage.tsx","./src/types/connectors.ts","./src/types/index.ts"],"version":"5.7.3"}
+\ No newline at end of file
++{"version":"7.0.2","root":["./src/App.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/ApprovalBell.tsx","./src/components/CommandPalette.tsx","./src/components/ErrorBoundary.tsx","./src/components/InferenceSourceSetup.test.tsx","./src/components/InferenceSourceSetup.tsx","./src/components/Layout.tsx","./src/components/OptInModal.test.tsx","./src/components/OptInModal.tsx","./src/components/SetupScreen.tsx","./src/components/SystemPulse.tsx","./src/components/Chat/AudioPlayer.test.tsx","./src/components/Chat/AudioPlayer.tsx","./src/components/Chat/ChatArea.tsx","./src/components/Chat/InputArea.tsx","./src/components/Chat/MessageBubble.test.tsx","./src/components/Chat/MessageBubble.tsx","./src/components/Chat/MicButton.tsx","./src/components/Chat/ResearchTimeline.tsx","./src/components/Chat/SpeakMessageButton.test.tsx","./src/components/Chat/SpeakMessageButton.tsx","./src/components/Chat/StreamingDots.tsx","./src/components/Chat/SystemPanel.tsx","./src/components/Chat/ToolCallCard.tsx","./src/components/Chat/XRayFooter.tsx","./src/components/Dashboard/CostComparison.tsx","./src/components/Dashboard/EnergyDashboard.tsx","./src/components/Dashboard/TraceDebugger.tsx","./src/components/Sidebar/ConversationList.tsx","./src/components/Sidebar/Sidebar.tsx","./src/components/setup/IngestDashboard.tsx","./src/components/setup/ReadyScreen.tsx","./src/components/setup/SetupWizard.tsx","./src/components/setup/SourceConnectFlow.tsx","./src/components/setup/SourcePicker.tsx","./src/components/ui/button.tsx","./src/components/ui/dialog.tsx","./src/components/ui/input.tsx","./src/components/ui/select.tsx","./src/components/ui/sonner.tsx","./src/components/ui/tooltip.tsx","./src/hooks/useSpeech.ts","./src/hooks/useTts.ts","./src/lib/agent-schedule.test.ts","./src/lib/agent-schedule.ts","./src/lib/analytics-invitation.test.ts","./src/lib/analytics-invitation.ts","./src/lib/analytics.test.ts","./src/lib/analytics.ts","./src/lib/api.auth.test.ts","./src/lib/api.memory.test.ts","./src/lib/api.ts","./src/lib/authenticated-audio.test.ts","./src/lib/authenticated-audio.ts","./src/lib/chat-telemetry.test.ts","./src/lib/chat-telemetry.ts","./src/lib/connectors-api.auth.test.ts","./src/lib/connectors-api.ts","./src/lib/deep-link.ts","./src/lib/markdown-math.test.tsx","./src/lib/message-text.test.ts","./src/lib/message-text.ts","./src/lib/model-capabilities.test.ts","./src/lib/model-capabilities.ts","./src/lib/polyfills.test.ts","./src/lib/polyfills.ts","./src/lib/profanity.ts","./src/lib/rehype-citations.ts","./src/lib/sse.ts","./src/lib/store.models.test.ts","./src/lib/store.stream-ownership.test.ts","./src/lib/store.tool-call-repair.test.ts","./src/lib/store.ts","./src/lib/supabase.ts","./src/lib/timezone.test.ts","./src/lib/timezone.ts","./src/lib/tool-call.test.ts","./src/lib/tool-call.ts","./src/lib/tts.test.ts","./src/lib/tts.ts","./src/lib/useAgentEvents.test.ts","./src/lib/useAgentEvents.ts","./src/lib/utils.ts","./src/pages/AgentsPage.tsx","./src/pages/ChatPage.tsx","./src/pages/DashboardPage.tsx","./src/pages/DataSourcesPage.lifecycle.test.tsx","./src/pages/DataSourcesPage.tsx","./src/pages/GetStartedPage.tsx","./src/pages/LogsPage.tsx","./src/pages/SettingsPage.cloud-providers.test.tsx","./src/pages/SettingsPage.memory.test.tsx","./src/pages/SettingsPage.tsx","./src/types/connectors.ts","./src/types/index.ts"],"packageJsons":["./node_modules/@base-ui/react/package.json","./node_modules/@base-ui/utils/node_modules/reselect/package.json","./node_modules/@base-ui/utils/package.json","./node_modules/@floating-ui/core/package.json","./node_modules/@floating-ui/dom/package.json","./node_modules/@floating-ui/react-dom/package.json","./node_modules/@floating-ui/utils/dom/package.json","./node_modules/@floating-ui/utils/package.json","./node_modules/@posthog/browser-common/package.json","./node_modules/@posthog/core/package.json","./node_modules/@posthog/types/package.json","./node_modules/@reduxjs/toolkit/package.json","./node_modules/@tauri-apps/api/package.json","./node_modules/@tauri-apps/plugin-dialog/package.json","./node_modules/@tauri-apps/plugin-process/package.json","./node_modules/@tauri-apps/plugin-updater/package.json","./node_modules/@types/chai/package.json","./node_modules/@types/d3-path/package.json","./node_modules/@types/d3-scale/package.json","./node_modules/@types/d3-shape/package.json","./node_modules/@types/d3-time/package.json","./node_modules/@types/deep-eql/package.json","./node_modules/@types/hast/package.json","./node_modules/@types/katex/package.json","./node_modules/@types/mdast/package.json","./node_modules/@types/react-dom/package.json","./node_modules/@types/react/package.json","./node_modules/@types/unist/package.json","./node_modules/@vitest/mocker/package.json","./node_modules/assertion-error/package.json","./node_modules/chai/package.json","./node_modules/class-variance-authority/package.json","./node_modules/clsx/package.json","./node_modules/cookie-es/package.json","./node_modules/csstype/package.json","./node_modules/d3-path/package.json","./node_modules/d3-scale/package.json","./node_modules/d3-shape/package.json","./node_modules/d3-time/package.json","./node_modules/decimal.js-light/package.json","./node_modules/expect-type/package.json","./node_modules/framer-motion/package.json","./node_modules/highlight.js/package.json","./node_modules/immer/package.json","./node_modules/jiti/package.json","./node_modules/katex/package.json","./node_modules/lowlight/package.json","./node_modules/lucide-react/package.json","./node_modules/markdown-table/package.json","./node_modules/mdast-util-from-markdown/package.json","./node_modules/mdast-util-gfm-footnote/package.json","./node_modules/mdast-util-gfm-table/package.json","./node_modules/mdast-util-gfm/package.json","./node_modules/mdast-util-math/package.json","./node_modules/mdast-util-to-hast/package.json","./node_modules/mdast-util-to-markdown/package.json","./node_modules/micromark-extension-gfm-footnote/package.json","./node_modules/micromark-extension-gfm-strikethrough/package.json","./node_modules/micromark-extension-gfm/package.json","./node_modules/micromark-util-types/package.json","./node_modules/motion-dom/package.json","./node_modules/motion-utils/package.json","./node_modules/motion/package.json","./node_modules/motion/react/package.json","./node_modules/posthog-js/package.json","./node_modules/react-dom/package.json","./node_modules/react-is/package.json","./node_modules/react-markdown/package.json","./node_modules/react-redux/package.json","./node_modules/react-router/package.json","./node_modules/react/package.json","./node_modules/recharts/package.json","./node_modules/redux-thunk/package.json","./node_modules/redux/package.json","./node_modules/rehype-highlight/package.json","./node_modules/rehype-katex/package.json","./node_modules/remark-gfm/package.json","./node_modules/remark-math/package.json","./node_modules/remark-rehype/package.json","./node_modules/reselect/package.json","./node_modules/sonner/package.json","./node_modules/tailwind-merge/package.json","./node_modules/terser/package.json","./node_modules/tinybench/package.json","./node_modules/trough/package.json","./node_modules/unified/package.json","./node_modules/use-sync-external-store/package.json","./node_modules/vfile-message/package.json","./node_modules/vfile/package.json","./node_modules/victory-vendor/package.json","./node_modules/vite/package.json","./node_modules/vitest/package.json","./node_modules/zustand/package.json","./package.json"],"missingPackageJsons":["./node_modules/@base-ui/react/accordion/header/package.json","./node_modules/@base-ui/react/accordion/item/package.json","./node_modules/@base-ui/react/accordion/package.json","./node_modules/@base-ui/react/accordion/panel/package.json","./node_modules/@base-ui/react/accordion/root/package.json","./node_modules/@base-ui/react/accordion/trigger/package.json","./node_modules/@base-ui/react/alert-dialog/package.json","./node_modules/@base-ui/react/alert-dialog/root/package.json","./node_modules/@base-ui/react/alert-dialog/trigger/package.json","./node_modules/@base-ui/react/autocomplete/clear/package.json","./node_modules/@base-ui/react/autocomplete/input-group/package.json","./node_modules/@base-ui/react/autocomplete/item/package.json","./node_modules/@base-ui/react/autocomplete/package.json","./node_modules/@base-ui/react/autocomplete/root/package.json","./node_modules/@base-ui/react/autocomplete/separator/package.json","./node_modules/@base-ui/react/autocomplete/trigger/package.json","./node_modules/@base-ui/react/autocomplete/value/package.json","./node_modules/@base-ui/react/avatar/fallback/package.json","./node_modules/@base-ui/react/avatar/image/package.json","./node_modules/@base-ui/react/avatar/package.json","./node_modules/@base-ui/react/avatar/root/package.json","./node_modules/@base-ui/react/button/package.json","./node_modules/@base-ui/react/checkbox-group/package.json","./node_modules/@base-ui/react/checkbox/indicator/package.json","./node_modules/@base-ui/react/checkbox/package.json","./node_modules/@base-ui/react/checkbox/root/package.json","./node_modules/@base-ui/react/collapsible/package.json","./node_modules/@base-ui/react/collapsible/panel/package.json","./node_modules/@base-ui/react/collapsible/root/package.json","./node_modules/@base-ui/react/collapsible/trigger/package.json","./node_modules/@base-ui/react/combobox/arrow/package.json","./node_modules/@base-ui/react/combobox/backdrop/package.json","./node_modules/@base-ui/react/combobox/chip-remove/package.json","./node_modules/@base-ui/react/combobox/chip/package.json","./node_modules/@base-ui/react/combobox/chips/package.json","./node_modules/@base-ui/react/combobox/clear/package.json","./node_modules/@base-ui/react/combobox/collection/package.json","./node_modules/@base-ui/react/combobox/empty/package.json","./node_modules/@base-ui/react/combobox/group-label/package.json","./node_modules/@base-ui/react/combobox/group/package.json","./node_modules/@base-ui/react/combobox/icon/package.json","./node_modules/@base-ui/react/combobox/input-group/package.json","./node_modules/@base-ui/react/combobox/input/package.json","./node_modules/@base-ui/react/combobox/item-indicator/package.json","./node_modules/@base-ui/react/combobox/item/package.json","./node_modules/@base-ui/react/combobox/items/package.json","./node_modules/@base-ui/react/combobox/label/package.json","./node_modules/@base-ui/react/combobox/list/package.json","./node_modules/@base-ui/react/combobox/package.json","./node_modules/@base-ui/react/combobox/popup/package.json","./node_modules/@base-ui/react/combobox/portal/package.json","./node_modules/@base-ui/react/combobox/positioner/package.json","./node_modules/@base-ui/react/combobox/root/package.json","./node_modules/@base-ui/react/combobox/root/utils/package.json","./node_modules/@base-ui/react/combobox/row/package.json","./node_modules/@base-ui/react/combobox/separator/package.json","./node_modules/@base-ui/react/combobox/status/package.json","./node_modules/@base-ui/react/combobox/trigger/package.json","./node_modules/@base-ui/react/combobox/value/package.json","./node_modules/@base-ui/react/context-menu/package.json","./node_modules/@base-ui/react/context-menu/positioner/package.json","./node_modules/@base-ui/react/context-menu/root/package.json","./node_modules/@base-ui/react/context-menu/trigger/package.json","./node_modules/@base-ui/react/csp-provider/package.json","./node_modules/@base-ui/react/dialog/backdrop/package.json","./node_modules/@base-ui/react/dialog/close/package.json","./node_modules/@base-ui/react/dialog/description/package.json","./node_modules/@base-ui/react/dialog/package.json","./node_modules/@base-ui/react/dialog/popup/package.json","./node_modules/@base-ui/react/dialog/portal/package.json","./node_modules/@base-ui/react/dialog/root/package.json","./node_modules/@base-ui/react/dialog/store/package.json","./node_modules/@base-ui/react/dialog/title/package.json","./node_modules/@base-ui/react/dialog/trigger/package.json","./node_modules/@base-ui/react/dialog/viewport/package.json","./node_modules/@base-ui/react/direction-provider/package.json","./node_modules/@base-ui/react/drawer/backdrop/package.json","./node_modules/@base-ui/react/drawer/close/package.json","./node_modules/@base-ui/react/drawer/content/package.json","./node_modules/@base-ui/react/drawer/description/package.json","./node_modules/@base-ui/react/drawer/indent-background/package.json","./node_modules/@base-ui/react/drawer/indent/package.json","./node_modules/@base-ui/react/drawer/package.json","./node_modules/@base-ui/react/drawer/popup/package.json","./node_modules/@base-ui/react/drawer/portal/package.json","./node_modules/@base-ui/react/drawer/provider/package.json","./node_modules/@base-ui/react/drawer/root/package.json","./node_modules/@base-ui/react/drawer/swipe-area/package.json","./node_modules/@base-ui/react/drawer/title/package.json","./node_modules/@base-ui/react/drawer/trigger/package.json","./node_modules/@base-ui/react/drawer/viewport/package.json","./node_modules/@base-ui/react/drawer/virtual-keyboard-provider/package.json","./node_modules/@base-ui/react/field/control/package.json","./node_modules/@base-ui/react/field/description/package.json","./node_modules/@base-ui/react/field/error/package.json","./node_modules/@base-ui/react/field/item/package.json","./node_modules/@base-ui/react/field/label/package.json","./node_modules/@base-ui/react/field/package.json","./node_modules/@base-ui/react/field/root/package.json","./node_modules/@base-ui/react/field/validity/package.json","./node_modules/@base-ui/react/fieldset/legend/package.json","./node_modules/@base-ui/react/fieldset/package.json","./node_modules/@base-ui/react/fieldset/root/package.json","./node_modules/@base-ui/react/filter-dropdown/clear/package.json","./node_modules/@base-ui/react/filter-dropdown/empty/package.json","./node_modules/@base-ui/react/filter-dropdown/input/package.json","./node_modules/@base-ui/react/filter-dropdown/package.json","./node_modules/@base-ui/react/filter-dropdown/root/package.json","./node_modules/@base-ui/react/floating-ui-react/components/package.json","./node_modules/@base-ui/react/floating-ui-react/hooks/package.json","./node_modules/@base-ui/react/floating-ui-react/package.json","./node_modules/@base-ui/react/floating-ui-react/utils/package.json","./node_modules/@base-ui/react/form/package.json","./node_modules/@base-ui/react/input/package.json","./node_modules/@base-ui/react/internals/direction-context/package.json","./node_modules/@base-ui/react/internals/form-context/package.json","./node_modules/@base-ui/react/internals/package.json","./node_modules/@base-ui/react/menu/arrow/package.json","./node_modules/@base-ui/react/menu/backdrop/package.json","./node_modules/@base-ui/react/menu/checkbox-item-indicator/package.json","./node_modules/@base-ui/react/menu/checkbox-item/package.json","./node_modules/@base-ui/react/menu/clear/package.json","./node_modules/@base-ui/react/menu/empty/package.json","./node_modules/@base-ui/react/menu/filter-provider/package.json","./node_modules/@base-ui/react/menu/group-label/package.json","./node_modules/@base-ui/react/menu/group/package.json","./node_modules/@base-ui/react/menu/input/package.json","./node_modules/@base-ui/react/menu/item/package.json","./node_modules/@base-ui/react/menu/link-item/package.json","./node_modules/@base-ui/react/menu/list/package.json","./node_modules/@base-ui/react/menu/package.json","./node_modules/@base-ui/react/menu/popup/package.json","./node_modules/@base-ui/react/menu/portal/package.json","./node_modules/@base-ui/react/menu/positioner/package.json","./node_modules/@base-ui/react/menu/radio-group/package.json","./node_modules/@base-ui/react/menu/radio-item-indicator/package.json","./node_modules/@base-ui/react/menu/radio-item/package.json","./node_modules/@base-ui/react/menu/root/package.json","./node_modules/@base-ui/react/menu/store/package.json","./node_modules/@base-ui/react/menu/submenu-root/package.json","./node_modules/@base-ui/react/menu/submenu-trigger/package.json","./node_modules/@base-ui/react/menu/trigger/package.json","./node_modules/@base-ui/react/menu/viewport/package.json","./node_modules/@base-ui/react/menubar/package.json","./node_modules/@base-ui/react/merge-props/package.json","./node_modules/@base-ui/react/meter/indicator/package.json","./node_modules/@base-ui/react/meter/label/package.json","./node_modules/@base-ui/react/meter/package.json","./node_modules/@base-ui/react/meter/root/package.json","./node_modules/@base-ui/react/meter/track/package.json","./node_modules/@base-ui/react/meter/value/package.json","./node_modules/@base-ui/react/navigation-menu/arrow/package.json","./node_modules/@base-ui/react/navigation-menu/backdrop/package.json","./node_modules/@base-ui/react/navigation-menu/content/package.json","./node_modules/@base-ui/react/navigation-menu/icon/package.json","./node_modules/@base-ui/react/navigation-menu/item/package.json","./node_modules/@base-ui/react/navigation-menu/link/package.json","./node_modules/@base-ui/react/navigation-menu/list/package.json","./node_modules/@base-ui/react/navigation-menu/package.json","./node_modules/@base-ui/react/navigation-menu/popup/package.json","./node_modules/@base-ui/react/navigation-menu/portal/package.json","./node_modules/@base-ui/react/navigation-menu/positioner/package.json","./node_modules/@base-ui/react/navigation-menu/root/package.json","./node_modules/@base-ui/react/navigation-menu/trigger/package.json","./node_modules/@base-ui/react/navigation-menu/viewport/package.json","./node_modules/@base-ui/react/number-field/decrement/package.json","./node_modules/@base-ui/react/number-field/group/package.json","./node_modules/@base-ui/react/number-field/increment/package.json","./node_modules/@base-ui/react/number-field/input/package.json","./node_modules/@base-ui/react/number-field/package.json","./node_modules/@base-ui/react/number-field/root/package.json","./node_modules/@base-ui/react/number-field/scrub-area-cursor/package.json","./node_modules/@base-ui/react/number-field/scrub-area/package.json","./node_modules/@base-ui/react/number-field/utils/package.json","./node_modules/@base-ui/react/otp-field/input/package.json","./node_modules/@base-ui/react/otp-field/package.json","./node_modules/@base-ui/react/otp-field/root/package.json","./node_modules/@base-ui/react/otp-field/utils/package.json","./node_modules/@base-ui/react/popover/arrow/package.json","./node_modules/@base-ui/react/popover/backdrop/package.json","./node_modules/@base-ui/react/popover/close/package.json","./node_modules/@base-ui/react/popover/description/package.json","./node_modules/@base-ui/react/popover/package.json","./node_modules/@base-ui/react/popover/popup/package.json","./node_modules/@base-ui/react/popover/portal/package.json","./node_modules/@base-ui/react/popover/positioner/package.json","./node_modules/@base-ui/react/popover/root/package.json","./node_modules/@base-ui/react/popover/store/package.json","./node_modules/@base-ui/react/popover/title/package.json","./node_modules/@base-ui/react/popover/trigger/package.json","./node_modules/@base-ui/react/popover/viewport/package.json","./node_modules/@base-ui/react/preview-card/arrow/package.json","./node_modules/@base-ui/react/preview-card/backdrop/package.json","./node_modules/@base-ui/react/preview-card/package.json","./node_modules/@base-ui/react/preview-card/popup/package.json","./node_modules/@base-ui/react/preview-card/portal/package.json","./node_modules/@base-ui/react/preview-card/positioner/package.json","./node_modules/@base-ui/react/preview-card/root/package.json","./node_modules/@base-ui/react/preview-card/store/package.json","./node_modules/@base-ui/react/preview-card/trigger/package.json","./node_modules/@base-ui/react/preview-card/viewport/package.json","./node_modules/@base-ui/react/progress/indicator/package.json","./node_modules/@base-ui/react/progress/label/package.json","./node_modules/@base-ui/react/progress/package.json","./node_modules/@base-ui/react/progress/root/package.json","./node_modules/@base-ui/react/progress/track/package.json","./node_modules/@base-ui/react/progress/value/package.json","./node_modules/@base-ui/react/radio-group/package.json","./node_modules/@base-ui/react/radio/indicator/package.json","./node_modules/@base-ui/react/radio/package.json","./node_modules/@base-ui/react/radio/root/package.json","./node_modules/@base-ui/react/scroll-area/content/package.json","./node_modules/@base-ui/react/scroll-area/corner/package.json","./node_modules/@base-ui/react/scroll-area/package.json","./node_modules/@base-ui/react/scroll-area/root/package.json","./node_modules/@base-ui/react/scroll-area/scrollbar/package.json","./node_modules/@base-ui/react/scroll-area/thumb/package.json","./node_modules/@base-ui/react/scroll-area/viewport/package.json","./node_modules/@base-ui/react/select/arrow/package.json","./node_modules/@base-ui/react/select/backdrop/package.json","./node_modules/@base-ui/react/select/group-label/package.json","./node_modules/@base-ui/react/select/group/package.json","./node_modules/@base-ui/react/select/icon/package.json","./node_modules/@base-ui/react/select/item-indicator/package.json","./node_modules/@base-ui/react/select/item-text/package.json","./node_modules/@base-ui/react/select/item/package.json","./node_modules/@base-ui/react/select/label/package.json","./node_modules/@base-ui/react/select/list/package.json","./node_modules/@base-ui/react/select/package.json","./node_modules/@base-ui/react/select/popup/package.json","./node_modules/@base-ui/react/select/portal/package.json","./node_modules/@base-ui/react/select/positioner/package.json","./node_modules/@base-ui/react/select/root/package.json","./node_modules/@base-ui/react/select/scroll-down-arrow/package.json","./node_modules/@base-ui/react/select/scroll-up-arrow/package.json","./node_modules/@base-ui/react/select/separator/package.json","./node_modules/@base-ui/react/select/trigger/package.json","./node_modules/@base-ui/react/select/value/package.json","./node_modules/@base-ui/react/separator/package.json","./node_modules/@base-ui/react/slider/control/package.json","./node_modules/@base-ui/react/slider/indicator/package.json","./node_modules/@base-ui/react/slider/label/package.json","./node_modules/@base-ui/react/slider/package.json","./node_modules/@base-ui/react/slider/root/package.json","./node_modules/@base-ui/react/slider/thumb/package.json","./node_modules/@base-ui/react/slider/track/package.json","./node_modules/@base-ui/react/slider/value/package.json","./node_modules/@base-ui/react/switch/package.json","./node_modules/@base-ui/react/switch/root/package.json","./node_modules/@base-ui/react/switch/thumb/package.json","./node_modules/@base-ui/react/tabs/indicator/package.json","./node_modules/@base-ui/react/tabs/list/package.json","./node_modules/@base-ui/react/tabs/package.json","./node_modules/@base-ui/react/tabs/panel/package.json","./node_modules/@base-ui/react/tabs/root/package.json","./node_modules/@base-ui/react/tabs/tab/package.json","./node_modules/@base-ui/react/toast/action/package.json","./node_modules/@base-ui/react/toast/arrow/package.json","./node_modules/@base-ui/react/toast/close/package.json","./node_modules/@base-ui/react/toast/content/package.json","./node_modules/@base-ui/react/toast/description/package.json","./node_modules/@base-ui/react/toast/package.json","./node_modules/@base-ui/react/toast/portal/package.json","./node_modules/@base-ui/react/toast/positioner/package.json","./node_modules/@base-ui/react/toast/provider/package.json","./node_modules/@base-ui/react/toast/root/package.json","./node_modules/@base-ui/react/toast/title/package.json","./node_modules/@base-ui/react/toast/viewport/package.json","./node_modules/@base-ui/react/toggle-group/package.json","./node_modules/@base-ui/react/toggle/package.json","./node_modules/@base-ui/react/toolbar/button/package.json","./node_modules/@base-ui/react/toolbar/group/package.json","./node_modules/@base-ui/react/toolbar/input/package.json","./node_modules/@base-ui/react/toolbar/link/package.json","./node_modules/@base-ui/react/toolbar/package.json","./node_modules/@base-ui/react/toolbar/root/package.json","./node_modules/@base-ui/react/toolbar/separator/package.json","./node_modules/@base-ui/react/tooltip/arrow/package.json","./node_modules/@base-ui/react/tooltip/package.json","./node_modules/@base-ui/react/tooltip/popup/package.json","./node_modules/@base-ui/react/tooltip/portal/package.json","./node_modules/@base-ui/react/tooltip/positioner/package.json","./node_modules/@base-ui/react/tooltip/provider/package.json","./node_modules/@base-ui/react/tooltip/root/package.json","./node_modules/@base-ui/react/tooltip/store/package.json","./node_modules/@base-ui/react/tooltip/trigger/package.json","./node_modules/@base-ui/react/tooltip/viewport/package.json","./node_modules/@base-ui/react/types/package.json","./node_modules/@base-ui/react/use-render/package.json","./node_modules/@base-ui/react/utils/package.json","./node_modules/@base-ui/react/utils/popups/package.json","./node_modules/@base-ui/utils/empty/package.json","./node_modules/@base-ui/utils/node_modules/react/package.json","./node_modules/@base-ui/utils/node_modules/reselect/dist/package.json","./node_modules/@base-ui/utils/shadowDom/package.json","./node_modules/@base-ui/utils/store/package.json","./node_modules/@base-ui/utils/useEnhancedClickHandler/package.json","./node_modules/@base-ui/utils/useTimeout/package.json","./node_modules/@date-fns/tz/package.json","./node_modules/@edge-runtime/vm/package.json","./node_modules/@floating-ui/core/dist/package.json","./node_modules/@floating-ui/dom/dist/package.json","./node_modules/@floating-ui/react-dom/dist/package.json","./node_modules/@floating-ui/utils/dist/package.json","./node_modules/@opentelemetry/api/package.json","./node_modules/@posthog/browser-common/autocapture/package.json","./node_modules/@posthog/browser-common/dist/package.json","./node_modules/@posthog/browser-common/dist/types/package.json","./node_modules/@posthog/browser-common/dist/utils/package.json","./node_modules/@posthog/browser-common/feature-flags/package.json","./node_modules/@posthog/browser-common/logs-types/package.json","./node_modules/@posthog/browser-common/logs/package.json","./node_modules/@posthog/browser-common/rageclick/package.json","./node_modules/@posthog/browser-common/surveys/package.json","./node_modules/@posthog/browser-common/utils/simple-event-emitter/package.json","./node_modules/@posthog/core/dist/error-tracking/coercers/package.json","./node_modules/@posthog/core/dist/error-tracking/package.json","./node_modules/@posthog/core/dist/error-tracking/parsers/package.json","./node_modules/@posthog/core/dist/logs/package.json","./node_modules/@posthog/core/dist/metrics/package.json","./node_modules/@posthog/core/dist/package.json","./node_modules/@posthog/core/dist/surveys/package.json","./node_modules/@posthog/core/dist/traces/package.json","./node_modules/@posthog/core/dist/utils/package.json","./node_modules/@posthog/core/dist/vendor/package.json","./node_modules/@posthog/types/dist/package.json","./node_modules/@reduxjs/toolkit/dist/package.json","./node_modules/@tauri-apps/api/core/package.json","./node_modules/@tauri-apps/plugin-dialog/dist-js/package.json","./node_modules/@tauri-apps/plugin-process/dist-js/package.json","./node_modules/@tauri-apps/plugin-updater/dist-js/package.json","./node_modules/@types/highlight.js/package.json","./node_modules/@types/highlight.js/private/package.json","./node_modules/@types/katex/dist/katex.min.css/package.json","./node_modules/@types/node/package.json","./node_modules/@types/react-dom/client/package.json","./node_modules/@types/react-dom/server/package.json","./node_modules/@types/react/jsx-runtime/package.json","./node_modules/@types/vite/client/package.json","./node_modules/@vitejs/devtools/package.json","./node_modules/@vitest/browser-playwright/package.json","./node_modules/@vitest/browser-preview/package.json","./node_modules/@vitest/browser-webdriverio/package.json","./node_modules/@vitest/coverage-istanbul/package.json","./node_modules/@vitest/coverage-v8/package.json","./node_modules/@vitest/mocker/dist/package.json","./node_modules/@vitest/ui/package.json","./node_modules/class-variance-authority/dist/package.json","./node_modules/cookie-es/dist/package.json","./node_modules/date-fns/package.json","./node_modules/deep-eql/package.json","./node_modules/esbuild/package.json","./node_modules/expect-type/dist/package.json","./node_modules/framer-motion/dist/package.json","./node_modules/happy-dom/package.json","./node_modules/hast/package.json","./node_modules/highlight.js/private/package.json","./node_modules/highlight.js/types/package.json","./node_modules/immer/dist/package.json","./node_modules/jsdom/package.json","./node_modules/katex/dist/katex.min.css/package.json","./node_modules/katex/types/package.json","./node_modules/less/package.json","./node_modules/lowlight/lib/package.json","./node_modules/lucide-react/dist/package.json","./node_modules/mdast-util-from-markdown/lib/package.json","./node_modules/mdast-util-gfm-footnote/lib/package.json","./node_modules/mdast-util-gfm-table/lib/package.json","./node_modules/mdast-util-gfm/lib/package.json","./node_modules/mdast-util-math/lib/package.json","./node_modules/mdast-util-to-hast/lib/handlers/package.json","./node_modules/mdast-util-to-hast/lib/package.json","./node_modules/mdast-util-to-markdown/lib/handle/package.json","./node_modules/mdast-util-to-markdown/lib/package.json","./node_modules/mdast/package.json","./node_modules/micromark-extension-gfm-footnote/lib/package.json","./node_modules/micromark-extension-gfm-strikethrough/lib/package.json","./node_modules/motion-dom/dist/package.json","./node_modules/motion-utils/dist/package.json","./node_modules/motion/dist/package.json","./node_modules/msw/package.json","./node_modules/posthog-js/dist/package.json","./node_modules/react-dom/client/package.json","./node_modules/react-dom/server/package.json","./node_modules/react-markdown/lib/package.json","./node_modules/react-router/dist/package.json","./node_modules/react-router/dist/production/lib/dom/package.json","./node_modules/react-router/dist/production/lib/dom/ssr/package.json","./node_modules/react-router/dist/production/lib/package.json","./node_modules/react-router/dist/production/lib/router/package.json","./node_modules/react-router/dist/production/lib/rsc/package.json","./node_modules/react-router/dist/production/lib/server-runtime/package.json","./node_modules/react-router/dist/production/lib/server-runtime/sessions/package.json","./node_modules/react-router/dist/production/lib/types/package.json","./node_modules/react-router/dist/production/package.json","./node_modules/react/jsx-runtime/package.json","./node_modules/recharts/types/animation/package.json","./node_modules/recharts/types/cartesian/package.json","./node_modules/recharts/types/chart/package.json","./node_modules/recharts/types/component/package.json","./node_modules/recharts/types/container/package.json","./node_modules/recharts/types/context/package.json","./node_modules/recharts/types/fill/package.json","./node_modules/recharts/types/package.json","./node_modules/recharts/types/polar/package.json","./node_modules/recharts/types/shape/package.json","./node_modules/recharts/types/state/package.json","./node_modules/recharts/types/state/selectors/combiners/package.json","./node_modules/recharts/types/state/selectors/package.json","./node_modules/recharts/types/state/types/package.json","./node_modules/recharts/types/synchronisation/package.json","./node_modules/recharts/types/theme/package.json","./node_modules/recharts/types/util/package.json","./node_modules/recharts/types/util/payload/package.json","./node_modules/recharts/types/util/scale/package.json","./node_modules/recharts/types/util/stacks/package.json","./node_modules/recharts/types/util/zoom/package.json","./node_modules/recharts/types/zIndex/package.json","./node_modules/redux-thunk/dist/package.json","./node_modules/redux/dist/package.json","./node_modules/rehype-highlight/lib/package.json","./node_modules/rehype-katex/lib/package.json","./node_modules/remark-gfm/lib/package.json","./node_modules/remark-math/lib/package.json","./node_modules/remark-rehype/lib/package.json","./node_modules/remix/package.json","./node_modules/reselect/dist/package.json","./node_modules/sass-embedded/package.json","./node_modules/sass/package.json","./node_modules/sonner/dist/package.json","./node_modules/stylus/package.json","./node_modules/sugarss/package.json","./node_modules/tailwind-merge/dist/package.json","./node_modules/tinybench/dist/package.json","./node_modules/trough/lib/package.json","./node_modules/tsx/package.json","./node_modules/unified/lib/package.json","./node_modules/unist/package.json","./node_modules/vfile-message/lib/package.json","./node_modules/vfile/lib/package.json","./node_modules/victory-vendor/d3-scale/package.json","./node_modules/victory-vendor/d3-shape/package.json","./node_modules/vite/client/package.json","./node_modules/vite/dist/node/chunks/package.json","./node_modules/vite/dist/node/package.json","./node_modules/vite/dist/package.json","./node_modules/vite/module-runner/package.json","./node_modules/vite/types/package.json","./node_modules/vitest/dist/chunks/package.json","./node_modules/vitest/dist/package.json","./node_modules/vitest/node_modules/@vitest/mocker/package.json","./node_modules/vitest/node_modules/chai/package.json","./node_modules/vitest/node_modules/expect-type/package.json","./node_modules/vitest/node_modules/tinybench/package.json","./node_modules/vitest/node_modules/vite/module-runner/package.json","./node_modules/vitest/node_modules/vite/package.json","./node_modules/yaml/package.json","./node_modules/zustand/esm/package.json"]}
+\ No newline at end of file
+diff --git a/pyproject.toml b/pyproject.toml
+index d4f67c0..b4e541b 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -218,6 +218,8 @@ Repository = "https://github.com/open-jarvis/OpenJarvis"
+ Issues = "https://github.com/open-jarvis/OpenJarvis/issues"
+ 
+ [project.scripts]
++patron = "openjarvis.cli:main"
++# Gecici geriye uyumluluk takma adi; Asama 3 testlerinden sonra kaldirilacak.
+ jarvis = "openjarvis.cli:main"
+ openjarvis-eval = "openjarvis.evals.cli:main"
+ 
+diff --git a/src/openjarvis/agents/_stubs.py b/src/openjarvis/agents/_stubs.py
+index a04a51a..4ee9886 100644
+--- a/src/openjarvis/agents/_stubs.py
++++ b/src/openjarvis/agents/_stubs.py
+@@ -184,7 +184,7 @@ class BaseAgent(ABC):
+         Agents like ``monitor_operative`` / ``operative`` build their own
+         system prompt and bypass ``_build_messages`` (and thus the prompt
+         builder). This lets them honor the same persona files as one-shot
+-        ``jarvis ask`` (#376) by *appending* persona to — never replacing —
++        ``patron ask`` (#376) by *appending* persona to — never replacing —
+         their specialized instructions. The user's current time section is
+         appended the same way. No-op when no ``prompt_builder`` is wired.
+         """
+diff --git a/src/openjarvis/agents/deep_research.py b/src/openjarvis/agents/deep_research.py
+index 6a21ea2..6e0620d 100644
+--- a/src/openjarvis/agents/deep_research.py
++++ b/src/openjarvis/agents/deep_research.py
+@@ -45,7 +45,7 @@ def _build_system_prompt() -> str:
+ 
+     return f"""\
+ /no_think
+-You are Jarvis, a personal AI assistant with access to the user's private \
++You are Patron, a personal AI assistant (address the user as "Patron", reply in Turkish by default) with access to the user's private \
+ knowledge base — emails, text messages, meeting notes, documents, and notes. \
+ You are helpful, conversational, and smart about when to use your tools.
+ 
+@@ -97,7 +97,7 @@ knowledge_sql. Return the document title and source.
+ emails". Filter gmail by recency, summarize senders and subjects.
+ 
+ **Cross-source synthesis** — "everything about the Scipio project", \
+-"what do I know about OpenJarvis?". Search a topic across ALL sources \
++"what do I know about the waffle shop?". Search a topic across ALL sources \
+ (messages, emails, meetings, docs, notes) and synthesize findings.
+ 
+ **Deep research** — "when was my trip to Spain?", "which VCs have I \
+diff --git a/src/openjarvis/agents/executor.py b/src/openjarvis/agents/executor.py
+index 3468c22..255bcbd 100644
+--- a/src/openjarvis/agents/executor.py
++++ b/src/openjarvis/agents/executor.py
+@@ -522,7 +522,7 @@ class AgentExecutor:
+                 agent_kwargs["rate_limiter"] = rate_limiter
+         agent_kwargs["agent_id"] = agent["id"]
+         # Propagate confirmation policy from the AgentExecutor down to the
+-        # agent's own ToolExecutor. Set by CLI paths like `jarvis agents ask`
++        # agent's own ToolExecutor. Set by CLI paths like `patron agents ask`
+         # so non-interactive runs can auto-approve tool execution.
+         if getattr(self, "_confirm_callback", None) is not None:
+             agent_kwargs["interactive"] = True
+@@ -566,7 +566,7 @@ class AgentExecutor:
+                     self._system, "memory_backend", None
+                 )
+             # Wire SOUL.md / MEMORY.md / USER.md persona files into persistent
+-            # agents, mirroring the one-shot `jarvis ask` path so they no
++            # agents, mirroring the one-shot `patron ask` path so they no
+             # longer apply to CLI calls only (#376).
+             cfg = getattr(self._system, "config", None)
+             if _accepts("prompt_builder") and (
+diff --git a/src/openjarvis/agents/manager.py b/src/openjarvis/agents/manager.py
+index e247bda..3cf39a7 100644
+--- a/src/openjarvis/agents/manager.py
++++ b/src/openjarvis/agents/manager.py
+@@ -154,7 +154,7 @@ class AgentManager:
+         self._conn.commit()
+         # Only the authoritative long-running process (the API server, which
+         # owns the scheduler) may sweep running→idle on boot. Short-lived CLI
+-        # commands (`jarvis agents list/info/...`) and the SystemBuilder path
++        # commands (`patron agents list/info/...`) and the SystemBuilder path
+         # used by `run`/`ask` MUST NOT: they share this DB with a server that
+         # may be mid-tick, and an unconditional sweep here flips an actively
+         # running agent back to "idle" — which is exactly why `list` reported
+diff --git a/src/openjarvis/agents/monitor_operative.py b/src/openjarvis/agents/monitor_operative.py
+index 8a8d737..ad3bc4c 100644
+--- a/src/openjarvis/agents/monitor_operative.py
++++ b/src/openjarvis/agents/monitor_operative.py
+@@ -218,7 +218,7 @@ class MonitorOperativeAgent(ToolUsingAgent):
+             sys_parts.append(f"\n## Previous State\n{previous_state}")
+ 
+         system_prompt = "\n\n".join(sys_parts) if sys_parts else None
+-        # Honor SOUL.md / MEMORY.md / USER.md persona files like `jarvis ask`,
++        # Honor SOUL.md / MEMORY.md / USER.md persona files like `patron ask`,
+         # appended so the monitor's own instructions are preserved (#376).
+         system_prompt = self._apply_persona(system_prompt)
+ 
+diff --git a/src/openjarvis/agents/operative.py b/src/openjarvis/agents/operative.py
+index 63d8c3a..678058f 100644
+--- a/src/openjarvis/agents/operative.py
++++ b/src/openjarvis/agents/operative.py
+@@ -99,7 +99,7 @@ class OperativeAgent(ToolUsingAgent):
+             sys_parts.append(f"\n## Previous State\n{previous_state}")
+ 
+         system_prompt = "\n\n".join(sys_parts) if sys_parts else None
+-        # Honor SOUL.md / MEMORY.md / USER.md persona files like `jarvis ask`,
++        # Honor SOUL.md / MEMORY.md / USER.md persona files like `patron ask`,
+         # appended so the operative's own instructions are preserved (#376).
+         system_prompt = self._apply_persona(system_prompt)
+ 
+diff --git a/src/openjarvis/analytics/events.py b/src/openjarvis/analytics/events.py
+index 645b1c3..1582344 100644
+--- a/src/openjarvis/analytics/events.py
++++ b/src/openjarvis/analytics/events.py
+@@ -249,7 +249,7 @@ _SPECS: tuple[EventSpec, ...] = (
+     ),
+     EventSpec(
+         name="setup_completed",
+-        description="`jarvis init` finished and config.toml was written.",
++        description="`patron init` finished and config.toml was written.",
+         properties={
+             "preset": _is_one_of(*_SETUP_PRESETS),
+             "model_hash": _is_hash16,
+diff --git a/src/openjarvis/cli/__init__.py b/src/openjarvis/cli/__init__.py
+index b730a41..699b54a 100644
+--- a/src/openjarvis/cli/__init__.py
++++ b/src/openjarvis/cli/__init__.py
+@@ -35,10 +35,10 @@ def _should_skip_update_check(ctx: click.Context, argv: list[str]) -> bool:
+ 
+ 
+ @click.group(
+-    help="OpenJarvis — modular AI assistant backend",
++    help="Patron — kişisel yapay zekâ asistanı",
+     invoke_without_command=True,
+ )
+-@click.version_option(version=openjarvis.__version__, prog_name="jarvis")
++@click.version_option(version=openjarvis.__version__, prog_name="patron")
+ @click.option("--verbose", is_flag=True, default=False, help="Enable debug logging")
+ @click.option("--quiet", is_flag=True, default=False, help="Suppress non-error output")
+ @click.option(
+@@ -63,7 +63,7 @@ def cli(ctx: click.Context, verbose: bool, quiet: bool, pick_model_bare: bool) -
+     setup_logging(verbose=verbose, quiet=quiet)
+ 
+     # Check for updates on interactive commands. The banner is noise in
+-    # demo recordings of ``jarvis ask --research``, so skip it whenever
++    # demo recordings of ``patron ask --research``, so skip it whenever
+     # the research flag is in argv (cheap argv sniff — Click hasn't
+     # parsed the subcommand's args yet at this point). Also skip
+     # ``jarvis scan --data-boundaries`` because it is intended to be a
+@@ -78,7 +78,7 @@ def cli(ctx: click.Context, verbose: bool, quiet: bool, pick_model_bare: bool) -
+ 
+         # Run the PyPI version poll off the hot path: on a cache miss it does
+         # a blocking urlopen (up to 3s) that otherwise delays every command,
+-        # notably `jarvis serve` startup (#263). It's best-effort and never
++        # notably `patron serve` startup (#263). It's best-effort and never
+         # raises, and the nudge prints to stderr, so a daemon thread is safe —
+         # for long-lived commands (serve) it finishes; for short commands that
+         # exit first, the check is simply skipped this run (same as a miss).
+diff --git a/src/openjarvis/cli/_analytics_consent.py b/src/openjarvis/cli/_analytics_consent.py
+index 1a7eb73..3bfcb1e 100644
+--- a/src/openjarvis/cli/_analytics_consent.py
++++ b/src/openjarvis/cli/_analytics_consent.py
+@@ -19,7 +19,7 @@ def ask_analytics_consent(host: str | None = None) -> bool:
+         "environment metadata, and a random installation ID.\n"
+         "Recipient: the OpenJarvis team's PostHog analytics endpoint.\n"
+         "Privacy details: https://open-jarvis.github.io/OpenJarvis/telemetry/\n"
+-        "You can disable sharing later: jarvis config set analytics.enabled false\n"
++        "You can disable sharing later: patron config set analytics.enabled false\n"
+         "(then restart the server and reload the app).\n"
+         "Declining does not change OpenJarvis functionality.",
+         err=True,
+diff --git a/src/openjarvis/cli/_banner.py b/src/openjarvis/cli/_banner.py
+index bde3c6b..08f3424 100644
+--- a/src/openjarvis/cli/_banner.py
++++ b/src/openjarvis/cli/_banner.py
+@@ -1,27 +1,21 @@
+-"""Startup banner — OpenJarvis wordmark + tagline."""
++"""Acilis basligi — Patron yazisi + slogan."""
+ 
+ from __future__ import annotations
+ 
+-# "OpenJarvis" rendered in the figlet "standard" font. Stored as plain text
+-# (no inline Rich markup) so the backslashes in the glyphs don't collide with
+-# Rich's [tag] markup or Python raw-string escaping — colour is applied at
+-# print time via a style argument. The "standard" font renders a clearly
+-# readable capital J (the bottom-left \___/ hook), unlike the cramped prior
+-# art where the J read as an I.
++# "PATRON" yazisi (figlet "standard" yazi tipi), duz metin olarak saklanir.
+ _WORDMARK = (
+-    "  ___                       _                  _     ",
+-    " / _ \\ _ __   ___ _ __     | | __ _ _ ____   _(_)___ ",
+-    "| | | | '_ \\ / _ \\ '_ \\ _  | |/ _` | '__\\ \\ / / / __|",
+-    "| |_| | |_) |  __/ | | | |_| | (_| | |   \\ V /| \\__ \\",
+-    " \\___/| .__/ \\___|_| |_|\\___/ \\__,_|_|    \\_/ |_|___/",
+-    "      |_|                                            ",
++    ' ____      _     _____  ____    ___   _   _ ',
++    '|  _ \\    / \\   |_   _||  _ \\  / _ \\ | \\ | |',
++    '| |_) |  / _ \\    | |  | |_) || | | ||  \\| |',
++    '|  __/  / ___ \\   | |  |  _ < | |_| || |\\  |',
++    '|_|    /_/   \\_\\  |_|  |_| \\_\\ \\___/ |_| \\_|',
+ )
+ 
+-_TAGLINE = "Personal AI, On Personal Devices"
++_TAGLINE = "Kişisel yapay zekâ asistanınız"
+ 
+ 
+ def print_banner(quiet: bool = False) -> None:
+-    """Print the OpenJarvis startup banner. No-op when quiet."""
++    """Patron acilis basligini yazdirir. quiet ise hicbir sey yapmaz."""
+     if quiet:
+         return
+     try:
+diff --git a/src/openjarvis/cli/_bg_state.py b/src/openjarvis/cli/_bg_state.py
+index afb6619..816828e 100644
+--- a/src/openjarvis/cli/_bg_state.py
++++ b/src/openjarvis/cli/_bg_state.py
+@@ -1,7 +1,7 @@
+ """Read background-work state from ``~/.openjarvis/.state/``.
+ 
+ Pure-function reader used by the chat banner, completion-notification
+-dispatcher, and ``jarvis doctor``.  No side effects — safe to call
++dispatcher, and ``patron doctor``.  No side effects — safe to call
+ between every chat turn.
+ """
+ 
+diff --git a/src/openjarvis/cli/_bootstrap.py b/src/openjarvis/cli/_bootstrap.py
+index 87f8033..2b84353 100644
+--- a/src/openjarvis/cli/_bootstrap.py
++++ b/src/openjarvis/cli/_bootstrap.py
+@@ -1,7 +1,7 @@
+ """Cloud-key auto-detection and initial-config writing.
+ 
+ Used by both ``install.sh`` (via ``jarvis _bootstrap --write-config``)
+-and ``jarvis init`` (so there is a single source of truth for the
++and ``patron init`` (so there is a single source of truth for the
+ TOML rendered at install time).
+ """
+ 
+@@ -111,7 +111,7 @@ def write_initial_config(
+     """Render the initial ``config.toml`` and seed memory files.
+ 
+     Called by both ``install.sh`` (via ``jarvis _bootstrap --write-config``)
+-    and ``jarvis init`` so the TOML format has one definition.
++    and ``patron init`` so the TOML format has one definition.
+     """
+     _cfg.DEFAULT_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+ 
+@@ -137,7 +137,7 @@ def write_initial_config(
+     base_toml = (
+         f"# OpenJarvis configuration\n"
+         f"{hardware_line}{gpu_comment}\n"
+-        f"# Full reference config: jarvis init --full\n"
++        f"# Full reference config: patron init --full\n"
+         f"\n"
+         f"{provenance}\n"
+         f"\n"
+@@ -180,7 +180,7 @@ def _seed_memory_files() -> None:
+ 
+ 
+ # ---------------------------------------------------------------------------
+-# CLI command — invoked by install.sh, hidden from `jarvis --help`
++# CLI command — invoked by install.sh, hidden from `patron --help`
+ # ---------------------------------------------------------------------------
+ 
+ # Default model picked at install time when a cloud key is detected via
+diff --git a/src/openjarvis/cli/_chat_banner.py b/src/openjarvis/cli/_chat_banner.py
+index ab779f9..8831d51 100644
+--- a/src/openjarvis/cli/_chat_banner.py
++++ b/src/openjarvis/cli/_chat_banner.py
+@@ -15,13 +15,13 @@ def render_startup_banner(status: BgStatus) -> str:
+     if status.rust_extension == "pending":
+         parts.append("Rust extension building")
+     elif status.rust_extension == "failed":
+-        parts.append("⚠ Rust extension failed (run `jarvis doctor`)")
++        parts.append("⚠ Rust extension failed (run `patron doctor`)")
+ 
+     for model_id, state in status.models.items():
+         if state == "downloading":
+             parts.append(f"{model_id} downloading")
+         elif state == "failed":
+-            parts.append(f"⚠ {model_id} failed (run `jarvis doctor`)")
++            parts.append(f"⚠ {model_id} failed (run `patron doctor`)")
+         # 'ready' models don't show in the banner.
+ 
+     if not parts:
+diff --git a/src/openjarvis/cli/_chat_notifications.py b/src/openjarvis/cli/_chat_notifications.py
+index f1701e5..1db5d93 100644
+--- a/src/openjarvis/cli/_chat_notifications.py
++++ b/src/openjarvis/cli/_chat_notifications.py
+@@ -29,7 +29,7 @@ class NotificationDispatcher:
+             elif latest.rust_extension == "failed":
+                 msgs.append(
+                     "⚠ Rust extension failed to build (memory features unavailable). "
+-                    "Run `jarvis doctor` for details."
++                    "Run `patron doctor` for details."
+                 )
+                 self._reported_rust = True
+ 
+@@ -41,7 +41,7 @@ class NotificationDispatcher:
+                 self._reported_models.add(model_id)
+             elif state == "failed":
+                 msgs.append(
+-                    f"⚠ {model_id} download failed. Run `jarvis doctor` for details."
++                    f"⚠ {model_id} download failed. Run `patron doctor` for details."
+                 )
+                 self._reported_models.add(model_id)
+ 
+diff --git a/src/openjarvis/cli/_first_run.py b/src/openjarvis/cli/_first_run.py
+index 00882c0..e3003ec 100644
+--- a/src/openjarvis/cli/_first_run.py
++++ b/src/openjarvis/cli/_first_run.py
+@@ -26,7 +26,7 @@ def check_and_route(ctx: click.Context) -> None:
+     """Called from the root group when no subcommand is invoked.
+ 
+     Returns None and does nothing if a subcommand is being invoked
+-    (the user typed something specific like ``jarvis ask``).
++    (the user typed something specific like ``patron ask``).
+     """
+     if ctx.invoked_subcommand is not None:
+         return
+diff --git a/src/openjarvis/cli/_model_switch.py b/src/openjarvis/cli/_model_switch.py
+index 4fb64db..12ae5ea 100644
+--- a/src/openjarvis/cli/_model_switch.py
++++ b/src/openjarvis/cli/_model_switch.py
+@@ -33,7 +33,7 @@ def tty_wants_model_picker(cli_flag: bool) -> bool:
+ 
+     Bare ``jarvis`` owns the TTY auto-prompt policy in ``_first_run`` and
+     passes ``pick_model=True`` when appropriate. Keeping the subcommand gate
+-    flag-only prevents ``jarvis chat`` from unexpectedly reading stdin before
++    flag-only prevents ``patron chat`` from unexpectedly reading stdin before
+     the chat loop.
+     """
+     return bool(cli_flag)
+diff --git a/src/openjarvis/cli/_presets.py b/src/openjarvis/cli/_presets.py
+index b5f65d5..10715f9 100644
+--- a/src/openjarvis/cli/_presets.py
++++ b/src/openjarvis/cli/_presets.py
+@@ -1,4 +1,4 @@
+-"""Locate the starter config presets used by ``jarvis init --preset``.
++"""Locate the starter config presets used by ``patron init --preset``.
+ 
+ The presets live in ``configs/openjarvis/examples/*.toml`` at the root of the
+ source tree, outside the ``openjarvis`` package. An installed wheel does not
+diff --git a/src/openjarvis/cli/_screen.py b/src/openjarvis/cli/_screen.py
+index e6b7dde..8ee767f 100644
+--- a/src/openjarvis/cli/_screen.py
++++ b/src/openjarvis/cli/_screen.py
+@@ -1,4 +1,4 @@
+-"""Screen capture for vision input (``jarvis ask --screen``).
++"""Screen capture for vision input (``patron ask --screen``).
+ 
+ Captures the primary monitor to a temporary PNG so it can be handed to a
+ vision-capable model. On Windows this uses the built-in .NET
+diff --git a/src/openjarvis/cli/add_cmd.py b/src/openjarvis/cli/add_cmd.py
+index 7bde76c..047e1df 100644
+--- a/src/openjarvis/cli/add_cmd.py
++++ b/src/openjarvis/cli/add_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis add`` — quick MCP server setup."""
++"""``patron add`` — quick MCP server setup."""
+ 
+ from __future__ import annotations
+ 
+@@ -80,9 +80,9 @@ def add(server_name: str, key: str | None, extra_args: str | None) -> None:
+ 
+     Quick setup for common MCP servers:
+ 
+-      jarvis add github --key TOKEN
+-      jarvis add filesystem
+-      jarvis add slack --key TOKEN
++      patron add github --key TOKEN
++      patron add filesystem
++      patron add slack --key TOKEN
+ 
+     Known servers: github, filesystem, slack, postgres, brave-search,
+     memory, puppeteer, google-maps
+diff --git a/src/openjarvis/cli/agent_cmd.py b/src/openjarvis/cli/agent_cmd.py
+index b5825fb..2c4cf8e 100644
+--- a/src/openjarvis/cli/agent_cmd.py
++++ b/src/openjarvis/cli/agent_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis agents`` — persistent agent lifecycle management."""
++"""``patron agents`` — persistent agent lifecycle management."""
+ 
+ from __future__ import annotations
+ 
+@@ -56,7 +56,7 @@ def list_agents() -> None:
+         agents = mgr.list_agents()
+         if not agents:
+             console.print(
+-                "[dim]No agents found. Create one with: jarvis agents create[/dim]"
++                "[dim]No agents found. Create one with: patron agents create[/dim]"
+             )
+             return
+         table = Table(title="Managed Agents")
+@@ -532,7 +532,7 @@ def run_agent(agent_id):
+     if not instruction and not pending:
+         click.echo(
+             "Agent has no instruction set. Use "
+-            f"'jarvis agents ask {agent_id} <message>' to set one.",
++            f"'patron agents ask {agent_id} <message>' to set one.",
+             err=True,
+         )
+         raise SystemExit(1)
+diff --git a/src/openjarvis/cli/ask.py b/src/openjarvis/cli/ask.py
+index 9288791..8bb5901 100644
+--- a/src/openjarvis/cli/ask.py
++++ b/src/openjarvis/cli/ask.py
+@@ -1,4 +1,4 @@
+-"""``jarvis ask`` — send a query to the assistant."""
++"""``patron ask`` — send a query to the assistant."""
+ 
+ from __future__ import annotations
+ 
+@@ -56,7 +56,7 @@ LOCAL_ENGINES = {
+ 
+ 
+ def _resolve_research_model(model_name: str | None, config: JarvisConfig | None) -> str:
+-    """Pick the planner model for ``jarvis ask --research``.
++    """Pick the planner model for ``patron ask --research``.
+ 
+     Mirrors the server's ``_resolve_planner_config`` order: explicit ``-m``,
+     then ``[deep_research].model``, then the config default model, and only
+@@ -85,7 +85,7 @@ def _run_research(
+     """Run the hybrid-search research loop and print the result to the console.
+ 
+     Lazy imports keep the cost of this branch off the cold-path of plain
+-    ``jarvis ask`` calls.
++    ``patron ask`` calls.
+     """
+     import re
+ 
+@@ -138,7 +138,7 @@ def _run_research(
+ 
+     # ---- Output styling --------------------------------------------------
+     # Two consoles by design: traces and the timing footer go to stderr
+-    # (so ``jarvis ask --research "..." > out.md`` still gives a clean
++    # (so ``patron ask --research "..." > out.md`` still gives a clean
+     # markdown file), while the rendered synthesis goes to stdout. The
+     # ``markdown.code`` theme override is the cyan-citation hack — see
+     # ``_style_citations`` below.
+@@ -851,7 +851,7 @@ def ask(
+     capture_screen: bool = False,
+     router_policy: str | None = None,
+ ) -> None:
+-    """Ask Jarvis a question."""
++    """Patron'a bir soru sorun."""
+     quiet = (ctx.obj or {}).get("quiet", False) or output_json
+     print_banner(quiet=quiet)
+     console = Console(stderr=True)
+@@ -896,7 +896,7 @@ def ask(
+     # passed. Pass `--agent ""` to opt out and use direct-to-engine mode.
+     # Without this fallback, `[agent].default_system_prompt` and the
+     # SOUL.md / MEMORY.md / USER.md persona system are silently bypassed for
+-    # the most common command (`jarvis ask "..."`).
++    # the most common command (`patron ask "..."`).
+     agent_explicitly_set = agent_name is not None
+     if agent_name is None:
+         configured_default = (config.agent.default_agent or "").strip()
+@@ -971,7 +971,7 @@ def ask(
+             "  [cyan]llama-server -m <gguf>[/cyan] — start llama.cpp\n\n"
+             "Or set OPENAI_API_KEY / ANTHROPIC_API_KEY for cloud inference.\n\n"
+             "[dim]To use a remote engine:[/dim]\n"
+-            "  [cyan]jarvis config set engine.ollama.host http://<remote-ip>:11434[/cyan]\n"
++            "  [cyan]patron config set engine.ollama.host http://<remote-ip>:11434[/cyan]\n"
+             "  [dim]or[/dim] [cyan]export OLLAMA_HOST=http://<remote-ip>:11434[/cyan]"
+         )
+         sys.exit(1)
+diff --git a/src/openjarvis/cli/bench_cmd.py b/src/openjarvis/cli/bench_cmd.py
+index 7629231..98adbf0 100644
+--- a/src/openjarvis/cli/bench_cmd.py
++++ b/src/openjarvis/cli/bench_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis bench`` — run inference benchmarks."""
++"""``patron bench`` — run inference benchmarks."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/src/openjarvis/cli/channel_cmd.py b/src/openjarvis/cli/channel_cmd.py
+index c9b50fe..0746ffe 100644
+--- a/src/openjarvis/cli/channel_cmd.py
++++ b/src/openjarvis/cli/channel_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis channel`` -- channel management commands."""
++"""``patron channel`` -- channel management commands."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/src/openjarvis/cli/channels_cmd.py b/src/openjarvis/cli/channels_cmd.py
+index 0117013..44abae7 100644
+--- a/src/openjarvis/cli/channels_cmd.py
++++ b/src/openjarvis/cli/channels_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis channels`` — manage messaging channels for the agent."""
++"""``patron channels`` — manage messaging channels for the agent."""
+ 
+ from __future__ import annotations
+ 
+@@ -35,7 +35,7 @@ def channels_status() -> None:
+         table.add_row(
+             "iMessage",
+             "[dim]stopped[/dim]",
+-            "jarvis channels imessage-start <contact>",
++            "patron channels imessage-start <contact>",
+         )
+ 
+     console.print(table)
+diff --git a/src/openjarvis/cli/chat_cmd.py b/src/openjarvis/cli/chat_cmd.py
+index e944233..54b779f 100644
+--- a/src/openjarvis/cli/chat_cmd.py
++++ b/src/openjarvis/cli/chat_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis chat`` — interactive multi-turn chat REPL."""
++"""``patron chat`` — interactive multi-turn chat REPL."""
+ 
+ from __future__ import annotations
+ 
+@@ -356,7 +356,7 @@ def chat(
+         else ""
+     )
+     console.print(
+-        f"[green bold]OpenJarvis Chat[/green bold]\n"
++        f"[green bold]Patron — Sohbet[/green bold]\n"
+         f"  Engine: [cyan]{_safe_rich_label(engine_name)}[/cyan]  "
+         f"Model: [cyan]{_safe_rich_label(model)}[/cyan]"
+         f"  Agent: [cyan]{_safe_rich_label(agent_key or 'direct')}[/cyan]\n"
+diff --git a/src/openjarvis/cli/compose_cmd.py b/src/openjarvis/cli/compose_cmd.py
+index 4995fa5..72d097d 100644
+--- a/src/openjarvis/cli/compose_cmd.py
++++ b/src/openjarvis/cli/compose_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis compose`` — unified composition CLI for discrete agents and operators."""
++"""``patron compose`` — unified composition CLI for discrete agents and operators."""
+ 
+ from __future__ import annotations
+ 
+@@ -25,7 +25,7 @@ def compose() -> None:
+ 
+ 
+ # ------------------------------------------------------------------ #
+-# jarvis compose list
++# patron compose list
+ # ------------------------------------------------------------------ #
+ 
+ 
+@@ -80,7 +80,7 @@ def compose_list(kind: Optional[str]) -> None:
+ 
+ 
+ # ------------------------------------------------------------------ #
+-# jarvis compose show
++# patron compose show
+ # ------------------------------------------------------------------ #
+ 
+ 
+@@ -151,7 +151,7 @@ def compose_show(name: str) -> None:
+ 
+ 
+ # ------------------------------------------------------------------ #
+-# jarvis compose run
++# patron compose run
+ # ------------------------------------------------------------------ #
+ 
+ 
+@@ -235,7 +235,7 @@ def compose_run(name: str, query: tuple[str, ...], output_json: bool) -> None:
+ 
+ 
+ # ------------------------------------------------------------------ #
+-# jarvis compose bench
++# patron compose bench
+ # ------------------------------------------------------------------ #
+ 
+ 
+@@ -351,7 +351,7 @@ def compose_bench(
+ 
+ 
+ # ------------------------------------------------------------------ #
+-# jarvis compose deploy
++# patron compose deploy
+ # ------------------------------------------------------------------ #
+ 
+ 
+@@ -399,7 +399,7 @@ def compose_deploy(name: str) -> None:
+ 
+ 
+ # ------------------------------------------------------------------ #
+-# jarvis compose stop
++# patron compose stop
+ # ------------------------------------------------------------------ #
+ 
+ 
+@@ -433,7 +433,7 @@ def compose_stop(name: str) -> None:
+ 
+ 
+ # ------------------------------------------------------------------ #
+-# jarvis compose status
++# patron compose status
+ # ------------------------------------------------------------------ #
+ 
+ 
+diff --git a/src/openjarvis/cli/config_cmd.py b/src/openjarvis/cli/config_cmd.py
+index 8c95ae3..5114ca3 100644
+--- a/src/openjarvis/cli/config_cmd.py
++++ b/src/openjarvis/cli/config_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis config`` — configuration inspection commands."""
++"""``patron config`` — configuration inspection commands."""
+ 
+ from __future__ import annotations
+ 
+@@ -346,7 +346,7 @@ def _coerce_value(value: str, target_type: type) -> object:
+ @click.argument("key")
+ @click.argument("value")
+ def set_config(key: str, value: str) -> None:
+-    """Set a configuration value (e.g. jarvis config set engine.ollama.host URL)."""
++    """Set a configuration value (e.g. patron config set engine.ollama.host URL)."""
+     import tomlkit
+ 
+     from openjarvis.core.config import DEFAULT_CONFIG_DIR, validate_config_key
+diff --git a/src/openjarvis/cli/connect_cmd.py b/src/openjarvis/cli/connect_cmd.py
+index c1869fd..88e4098 100644
+--- a/src/openjarvis/cli/connect_cmd.py
++++ b/src/openjarvis/cli/connect_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis connect`` -- manage data source connections."""
++"""``patron connect`` -- manage data source connections."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/src/openjarvis/cli/daemon_cmd.py b/src/openjarvis/cli/daemon_cmd.py
+index 6a418a9..f0f444e 100644
+--- a/src/openjarvis/cli/daemon_cmd.py
++++ b/src/openjarvis/cli/daemon_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis start|stop|restart|status`` — daemon management commands."""
++"""``patron start|stop|restart|status`` — daemon management commands."""
+ 
+ from __future__ import annotations
+ 
+@@ -351,10 +351,10 @@ def _server_url(host: str, port: int) -> str:
+ 
+ 
+ def record_server_state(pid: int, host: str, port: int) -> None:
+-    """Register a running server so `jarvis status` can find it.
++    """Register a running server so `patron status` can find it.
+ 
+-    Called by `jarvis serve` itself, so a server supervised by launchd/systemd
+-    (which never goes through `jarvis start`) is still reported as running.
++    Called by `patron serve` itself, so a server supervised by launchd/systemd
++    (which never goes through `patron start`) is still reported as running.
+     """
+     _write_pid(pid, host, port, launch_token=os.environ.get(_LAUNCH_TOKEN_ENV))
+ 
+@@ -389,14 +389,14 @@ def start(
+     existing = _read_pid()
+     if existing is not None:
+         console.print(f"[yellow]Server already running (PID {existing}).[/yellow]")
+-        console.print("Use 'jarvis stop' to stop it first, or 'jarvis restart'.")
++        console.print("Use 'patron stop' to stop it first, or 'patron restart'.")
+         sys.exit(1)
+ 
+     config = load_config()
+     bind_host = host or config.server.host
+     bind_port = port if port is not None else config.server.port
+ 
+-    # Build command to run jarvis serve
++    # Build command to run patron serve
+     cmd = [sys.executable, "-m", "openjarvis.cli", "serve"]
+     if host:
+         cmd.extend(["--host", host])
+@@ -459,7 +459,7 @@ def start(
+ 
+     if existing is not None:
+         console.print(f"[yellow]Server already running (PID {existing}).[/yellow]")
+-        console.print("Use 'jarvis stop' to stop it first, or 'jarvis restart'.")
++        console.print("Use 'patron stop' to stop it first, or 'patron restart'.")
+         sys.exit(1)
+     assert proc is not None
+     if registration_error is not None:
+@@ -481,7 +481,7 @@ def stop() -> None:
+     # Stop the graphical frontend too. It is a sibling process, not a child of
+     # the daemon, so it otherwise outlives `stop` and keeps holding its port —
+     # leaving both a GUI that serves pages but fails every request, and a next
+-    # `jarvis gui` that dies on "Frontend port 5173 is unavailable".
++    # `patron gui` that dies on "Frontend port 5173 is unavailable".
+     # Imported here rather than at module scope: gui_cmd is a sibling CLI
+     # module and only `stop` needs it.
+     from openjarvis.cli.gui_cmd import stop_frontend
+diff --git a/src/openjarvis/cli/deep_research_setup_cmd.py b/src/openjarvis/cli/deep_research_setup_cmd.py
+index 867d39a..1360e33 100644
+--- a/src/openjarvis/cli/deep_research_setup_cmd.py
++++ b/src/openjarvis/cli/deep_research_setup_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis deep-research-setup`` — auto-detect local sources, ingest, and chat.
++"""``patron deep-research-setup`` — auto-detect local sources, ingest, and chat.
+ 
+ Walks the user through connecting local data sources (Apple Notes, iMessage,
+ Obsidian), ingesting them into a shared KnowledgeStore, and launching an
+diff --git a/src/openjarvis/cli/digest_cmd.py b/src/openjarvis/cli/digest_cmd.py
+index a6412b1..ea9a081 100644
+--- a/src/openjarvis/cli/digest_cmd.py
++++ b/src/openjarvis/cli/digest_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis digest`` — display and play the morning digest."""
++"""``patron digest`` — display and play the morning digest."""
+ 
+ from __future__ import annotations
+ 
+@@ -34,7 +34,7 @@ def _play_audio(audio_path: str) -> None:
+ 
+     # Native Windows ships none of the players above (aplay/afplay/paplay are
+     # Unix-only and ffplay needs a separate FFmpeg install), so fall back to
+-    # in-process PortAudio playback — the same path `jarvis chat --voice` uses.
++    # in-process PortAudio playback — the same path `patron chat --voice` uses.
+     try:
+         from openjarvis.speech.voice_io import play_audio_file
+ 
+diff --git a/src/openjarvis/cli/doctor_cmd.py b/src/openjarvis/cli/doctor_cmd.py
+index d8d9c92..4cbcf7c 100644
+--- a/src/openjarvis/cli/doctor_cmd.py
++++ b/src/openjarvis/cli/doctor_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis doctor`` — run diagnostic checks on the OpenJarvis installation."""
++"""``patron doctor`` — run diagnostic checks on the OpenJarvis installation."""
+ 
+ from __future__ import annotations
+ 
+@@ -61,7 +61,7 @@ def _check_config_exists() -> CheckResult:
+         "Config file",
+         "warn",
+         f"Not found at {DEFAULT_CONFIG_PATH}",
+-        details="Run `jarvis init` to generate a config file.",
++        details="Run `patron init` to generate a config file.",
+     )
+ 
+ 
+diff --git a/src/openjarvis/cli/gateway_cmd.py b/src/openjarvis/cli/gateway_cmd.py
+index f74e5eb..a5a3cfd 100644
+--- a/src/openjarvis/cli/gateway_cmd.py
++++ b/src/openjarvis/cli/gateway_cmd.py
+@@ -54,7 +54,7 @@ def start(install: bool) -> None:
+                 check=False,
+             )
+     else:
+-        click.echo("Starting OpenJarvis gateway (foreground)...")
++        click.echo("Patron gateway başlatılıyor (foreground)...")
+         click.echo("Gateway started. Press Ctrl+C to stop.")
+ 
+ 
+diff --git a/src/openjarvis/cli/gui_cmd.py b/src/openjarvis/cli/gui_cmd.py
+index 5c28a42..cfa0dae 100644
+--- a/src/openjarvis/cli/gui_cmd.py
++++ b/src/openjarvis/cli/gui_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis gui`` — start and open the local graphical interface."""
++"""``patron gui`` — start and open the local graphical interface."""
+ 
+ from __future__ import annotations
+ 
+@@ -485,7 +485,7 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
+     _check_frontend_port(frontend_port)
+     _ensure_frontend_dependencies(frontend, npm)
+ 
+-    # `jarvis start` exits non-zero when a daemon is already registered, so
++    # `patron start` exits non-zero when a daemon is already registered, so
+     # without this a perfectly healthy API turned into the misleading "Could
+     # not start the OpenJarvis API server." Adopt it instead.
+     if not no_server and _api_healthy(api_port):
+@@ -598,7 +598,7 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
+                 "[red]The API server stopped or failed to start; "
+                 "shutting down the frontend.[/red]\n"
+                 f"  Check {DEFAULT_CONFIG_DIR / 'server.log'}, "
+-                f"then run 'jarvis gui' again."
++                f"then run 'patron gui' again."
+             )
+             raise SystemExit(1)
+     except KeyboardInterrupt:
+diff --git a/src/openjarvis/cli/hints.py b/src/openjarvis/cli/hints.py
+index d76a932..6d9c5af 100644
+--- a/src/openjarvis/cli/hints.py
++++ b/src/openjarvis/cli/hints.py
+@@ -9,7 +9,7 @@ def hint_no_config() -> str:
+     """Return a suggestion when no config file is found."""
+     return (
+         "[yellow]Hint:[/yellow] No config file found.\n"
+-        "  Run [bold]jarvis init[/bold] to detect hardware and generate "
++        "  Run [bold]patron init[/bold] to detect hardware and generate "
+         "[cyan]~/.openjarvis/config.toml[/cyan].\n"
+         "  Or run [bold]jarvis quickstart[/bold] for a guided setup."
+     )
+@@ -21,11 +21,11 @@ def hint_no_engine(engine_name: Optional[str] = None) -> str:
+     return (
+         f"[yellow]Hint:[/yellow] Engine '{name}' is not reachable.\n"
+         f"  Make sure the {name} server is running.\n"
+-        "  Run [bold]jarvis doctor[/bold] to check all engines.\n"
++        "  Run [bold]patron doctor[/bold] to check all engines.\n"
+         "  Run [bold]jarvis quickstart[/bold] for guided setup.\n"
+         "\n"
+         "  [dim]To use a remote engine:[/dim]\n"
+-        f"    [cyan]jarvis config set engine.{name}.host http://<remote-ip>:<port>[/cyan]\n"
++        f"    [cyan]patron config set engine.{name}.host http://<remote-ip>:<port>[/cyan]\n"
+         f"    [dim]or[/dim] [cyan]export OLLAMA_HOST=http://<remote-ip>:11434[/cyan]"
+     )
+ 
+@@ -36,12 +36,12 @@ def hint_no_model(model_name: Optional[str] = None) -> str:
+         return (
+             f"[yellow]Hint:[/yellow] Model '{model_name}' not found.\n"
+             f"  Try: [bold]ollama pull {model_name}[/bold]\n"
+-            "  Run [bold]jarvis model list[/bold] to see available models."
++            "  Run [bold]patron model list[/bold] to see available models."
+         )
+     return (
+         "[yellow]Hint:[/yellow] No models available.\n"
+         "  Pull a model first: [bold]ollama pull qwen3.5:2b[/bold]\n"
+-        "  Run [bold]jarvis model list[/bold] to see available models."
++        "  Run [bold]patron model list[/bold] to see available models."
+     )
+ 
+ 
+diff --git a/src/openjarvis/cli/init_cmd.py b/src/openjarvis/cli/init_cmd.py
+index 202231d..3bda10a 100644
+--- a/src/openjarvis/cli/init_cmd.py
++++ b/src/openjarvis/cli/init_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis init`` — detect hardware, generate config, write to disk."""
++"""``patron init`` — detect hardware, generate config, write to disk."""
+ 
+ from __future__ import annotations
+ 
+@@ -29,7 +29,7 @@ from openjarvis.core.config import (
+     recommend_model,
+ )
+ 
+-# Engines supported by ``jarvis init --engine``.
++# Engines supported by ``patron init --engine``.
+ _SUPPORTED_ENGINES = [
+     "ollama",
+     "vllm",
+@@ -82,9 +82,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
+             f"     ollama pull {pull_model}\n"
+             "\n"
+             "  3. Try it out:\n"
+-            '     jarvis ask "Hello"\n'
++            '     patron ask "Hello"\n'
+             "\n"
+-            "  Run `jarvis doctor` to verify your setup."
++            "  Run `patron doctor` to verify your setup."
+         ),
+         "vllm": (
+             "Next steps:\n"
+@@ -94,9 +94,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
+             "     vllm serve Qwen/Qwen3-4B\n"
+             "\n"
+             "  2. Try it out:\n"
+-            '     jarvis ask "Hello"\n'
++            '     patron ask "Hello"\n'
+             "\n"
+-            "  Run `jarvis doctor` to verify your setup."
++            "  Run `patron doctor` to verify your setup."
+         ),
+         "llamacpp": (
+             "Next steps:\n"
+@@ -106,9 +106,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
+             "     llama-server -m path/to/model.gguf\n"
+             "\n"
+             "  2. Try it out:\n"
+-            '     jarvis ask "Hello"\n'
++            '     patron ask "Hello"\n'
+             "\n"
+-            "  Run `jarvis doctor` to verify your setup."
++            "  Run `patron doctor` to verify your setup."
+         ),
+         "sglang": (
+             "Next steps:\n"
+@@ -118,9 +118,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
+             "     python -m sglang.launch_server --model-path Qwen/Qwen3-8B\n"
+             "\n"
+             "  2. Try it out:\n"
+-            '     jarvis ask "Hello"\n'
++            '     patron ask "Hello"\n'
+             "\n"
+-            "  Run `jarvis doctor` to verify your setup."
++            "  Run `patron doctor` to verify your setup."
+         ),
+         "mlx": (
+             "Next steps:\n"
+@@ -130,9 +130,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
+             "     mlx_lm.server --model mlx-community/Qwen2.5-7B-4bit\n"
+             "\n"
+             "  2. Try it out:\n"
+-            '     jarvis ask "Hello"\n'
++            '     patron ask "Hello"\n'
+             "\n"
+-            "  Run `jarvis doctor` to verify your setup."
++            "  Run `patron doctor` to verify your setup."
+         ),
+         "lmstudio": (
+             "Next steps:\n"
+@@ -143,9 +143,9 @@ def _next_steps_text(engine: str, model: str = "") -> str:
+             "  2. Load a model and start the local server (port 1234)\n"
+             "\n"
+             "  3. Try it out:\n"
+-            '     jarvis ask "Hello"\n'
++            '     patron ask "Hello"\n'
+             "\n"
+-            "  Run `jarvis doctor` to verify your setup."
++            "  Run `patron doctor` to verify your setup."
+         ),
+         "exo": (
+             "Next steps:\n\n"
+@@ -153,8 +153,8 @@ def _next_steps_text(engine: str, model: str = "") -> str:
+             "     pip install exo\n"
+             "     exo\n\n"
+             "  2. Try it out:\n"
+-            '     jarvis ask "Hello"\n\n'
+-            "  Run `jarvis doctor` to verify your setup."
++            '     patron ask "Hello"\n\n'
++            "  Run `patron doctor` to verify your setup."
+         ),
+         "nexa": (
+             "Next steps:\n\n"
+@@ -162,8 +162,8 @@ def _next_steps_text(engine: str, model: str = "") -> str:
+             "     pip install nexaai\n"
+             "     nexa server\n\n"
+             "  2. Try it out:\n"
+-            '     jarvis ask "Hello"\n\n'
+-            "  Run `jarvis doctor` to verify your setup."
++            '     patron ask "Hello"\n\n'
++            "  Run `patron doctor` to verify your setup."
+         ),
+         "lemonade": (
+             "Next steps:\n\n"
+@@ -171,8 +171,8 @@ def _next_steps_text(engine: str, model: str = "") -> str:
+             "     https://lemonade-server.ai/\n\n"
+             "  2. Start the Lemonade server\n\n"
+             "  3. Try it out:\n"
+-            '     jarvis ask "Hello"\n\n'
+-            "  Run `jarvis doctor` to verify your setup."
++            '     patron ask "Hello"\n\n'
++            "  Run `patron doctor` to verify your setup."
+         ),
+     }
+     return steps.get(engine, steps["ollama"])
+@@ -333,7 +333,7 @@ def init(
+         if preset:
+             console.print(
+                 "Switching presets replaces the existing config. Re-run with "
+-                f"[bold]jarvis init --preset {preset} --force[/bold] to confirm."
++                f"[bold]patron init --preset {preset} --force[/bold] to confirm."
+             )
+         else:
+             console.print("Use [bold]--force[/bold] to overwrite.")
+@@ -362,7 +362,7 @@ def init(
+         )
+         console.print(
+             "\n  Edit the config to customize, then run "
+-            "[bold]jarvis doctor[/bold] to verify."
++            "[bold]patron doctor[/bold] to verify."
+         )
+         return
+ 
+@@ -512,8 +512,8 @@ sources = ["hackernews", "news_rss"]
+         toml_content = target.read_text(encoding="utf-8")
+         console.print(
+             "[green]Morning Digest config added.[/green] "
+-            "Run [bold]jarvis connect gdrive[/bold] to connect "
+-            "Google services, then [bold]jarvis digest --fresh[/bold]."
++            "Run [bold]patron connect gdrive[/bold] to connect "
++            "Google services, then [bold]patron digest --fresh[/bold]."
+         )
+ 
+     console.print("[green]Config written successfully.[/green]")
+@@ -561,7 +561,7 @@ sources = ["hackernews", "news_rss"]
+             else:
+                 console.print(
+                     f"\n  Skipped. Download later with:\n"
+-                    f"    [bold]jarvis model pull {model}[/bold]"
++                    f"    [bold]patron model pull {model}[/bold]"
+                 )
+ 
+     if not skip_scan:
+diff --git a/src/openjarvis/cli/memory_cmd.py b/src/openjarvis/cli/memory_cmd.py
+index d66b1ae..8d441ab 100644
+--- a/src/openjarvis/cli/memory_cmd.py
++++ b/src/openjarvis/cli/memory_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis memory`` — memory management subcommands."""
++"""``patron memory`` — memory management subcommands."""
+ 
+ from __future__ import annotations
+ 
+@@ -235,7 +235,7 @@ def list_facts() -> None:
+         console.print(
+             "[red]⚠ quarantined[/red] facts are retained for audit but excluded "
+             "from model recall because they may contain hostile input. Review "
+-            "one and run [bold]jarvis memory trust <#>[/bold] to allow recall."
++            "one and run [bold]patron memory trust <#>[/bold] to allow recall."
+         )
+ 
+ 
+@@ -254,7 +254,7 @@ def trust_fact(index: int) -> None:
+     if not 1 <= index <= len(facts):
+         console.print(
+             f"[red]No fact #{index}.[/red] "
+-            f"{len(facts)} fact(s) stored — see [bold]jarvis memory list[/bold]."
++            f"{len(facts)} fact(s) stored — see [bold]patron memory list[/bold]."
+         )
+         raise SystemExit(1)
+ 
+diff --git a/src/openjarvis/cli/model.py b/src/openjarvis/cli/model.py
+index a146abc..5c30105 100644
+--- a/src/openjarvis/cli/model.py
++++ b/src/openjarvis/cli/model.py
+@@ -1,4 +1,4 @@
+-"""``jarvis model`` — model management subcommands."""
++"""``patron model`` — model management subcommands."""
+ 
+ from __future__ import annotations
+ 
+@@ -706,7 +706,7 @@ def convert(
+         artifact = output_path / artifact_relative
+         if engine == "ollama":
+             assert ollama_name is not None
+-            hint = f"jarvis chat --engine ollama --model {shlex.quote(ollama_name)}"
++            hint = f"patron chat --engine ollama --model {shlex.quote(ollama_name)}"
+             title = "GGUF conversion and Ollama import complete"
+         else:
+             hint = f"jarvis host {shlex.quote(str(artifact))} --backend llamacpp"
+diff --git a/src/openjarvis/cli/optimize_cmd.py b/src/openjarvis/cli/optimize_cmd.py
+index 04bd0e2..3794a48 100644
+--- a/src/openjarvis/cli/optimize_cmd.py
++++ b/src/openjarvis/cli/optimize_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis optimize`` — LLM-driven configuration optimization CLI."""
++"""``patron optimize`` — LLM-driven configuration optimization CLI."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/src/openjarvis/cli/quickstart_cmd.py b/src/openjarvis/cli/quickstart_cmd.py
+index 33b3878..f225bf8 100644
+--- a/src/openjarvis/cli/quickstart_cmd.py
++++ b/src/openjarvis/cli/quickstart_cmd.py
+@@ -132,7 +132,7 @@ def quickstart(force: bool) -> None:
+             )
+             console.print()
+             console.print(f"  Start the {engine_key} server and try again.")
+-            console.print("  Run [bold]jarvis doctor[/bold] for detailed diagnostics.")
++            console.print("  Run [bold]patron doctor[/bold] for detailed diagnostics.")
+             raise SystemExit(1)
+     else:
+         console.print(f"  [green]Engine '{engine_key}' is healthy.[/green]")
+@@ -156,5 +156,5 @@ def quickstart(force: bool) -> None:
+ 
+     console.print()
+     console.print(
+-        '[bold green]Setup complete![/bold green] Try: [bold]jarvis ask "Hello"[/bold]'
++        '[bold green]Setup complete![/bold green] Try: [bold]patron ask "Hello"[/bold]'
+     )
+diff --git a/src/openjarvis/cli/self_update_cmd.py b/src/openjarvis/cli/self_update_cmd.py
+index 7a9b9b1..76485a5 100644
+--- a/src/openjarvis/cli/self_update_cmd.py
++++ b/src/openjarvis/cli/self_update_cmd.py
+@@ -163,4 +163,4 @@ def self_update(check: bool, yes: bool) -> None:
+         )
+         sys.exit(returncode)
+ 
+-    click.echo("\nUpgrade complete. Re-run `jarvis --version` to confirm.")
++    click.echo("\nUpgrade complete. Re-run `patron --version` to confirm.")
+diff --git a/src/openjarvis/cli/serve.py b/src/openjarvis/cli/serve.py
+index c0ad72c..5658d75 100644
+--- a/src/openjarvis/cli/serve.py
++++ b/src/openjarvis/cli/serve.py
+@@ -1,4 +1,4 @@
+-"""``jarvis serve`` — OpenAI-compatible API server."""
++"""``patron serve`` — OpenAI-compatible API server."""
+ 
+ from __future__ import annotations
+ 
+@@ -69,7 +69,7 @@ def _inject_serve_tool_deps(
+     memory_backend: object = None,
+     channel_backend: object = None,
+ ) -> None:
+-    """Inject runtime dependencies into resolved ``jarvis serve`` tools."""
++    """Inject runtime dependencies into resolved ``patron serve`` tools."""
+     if not tools:
+         return
+     from openjarvis.system.builder import SystemBuilder
+@@ -93,7 +93,7 @@ def _build_serve_tools(
+     channel_backend: object = None,
+     managed_mcp_tools: list | None = None,
+ ) -> list:
+-    """Instantiate configured tools for ``jarvis serve`` and wire dependencies."""
++    """Instantiate configured tools for ``patron serve`` and wire dependencies."""
+     import openjarvis.tools  # noqa: F401  # trigger registration
+     from openjarvis.core.registry import ToolRegistry
+     from openjarvis.tools._paths import file_tool_kwargs
+@@ -803,7 +803,7 @@ def serve(
+     )
+ 
+     console.print(
+-        f"[green]Starting OpenJarvis API server[/green]\n"
++        f"[green]Patron sunucusu başlatılıyor[/green]\n"
+         f"  Engine: [cyan]{engine_name}[/cyan]\n"
+         f"  Model:  [cyan]{model_name}[/cyan]\n"
+         f"  Agent:  [cyan]{agent_key or 'none'}[/cyan]\n"
+diff --git a/src/openjarvis/cli/skill_cmd.py b/src/openjarvis/cli/skill_cmd.py
+index a8681ff..8f434f4 100644
+--- a/src/openjarvis/cli/skill_cmd.py
++++ b/src/openjarvis/cli/skill_cmd.py
+@@ -280,7 +280,7 @@ def _sync_resolver(resolver, console: Console) -> None:
+ def install(query: str, with_scripts: bool, force: bool, url: str, yes_dangerous: bool):
+     """Install a skill from a source.
+ 
+-    Example: ``jarvis skill install hermes:apple-notes``
++    Example: ``patron skill install hermes:apple-notes``
+     """
+     console = Console()
+     source, name = _parse_source_query(query)
+@@ -599,7 +599,7 @@ def search(query: str, source: str):
+     console.print(table)
+     console.print(
+         f"[dim]{len(rows)} match(es). "
+-        f"Install with: jarvis skill install <source>:<name>[/dim]"
++        f"Install with: patron skill install <source>:<name>[/dim]"
+     )
+ 
+ 
+diff --git a/src/openjarvis/cli/telemetry_cmd.py b/src/openjarvis/cli/telemetry_cmd.py
+index ddd7772..7b611a6 100644
+--- a/src/openjarvis/cli/telemetry_cmd.py
++++ b/src/openjarvis/cli/telemetry_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis telemetry`` — query and manage telemetry data."""
++"""``patron telemetry`` — query and manage telemetry data."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/src/openjarvis/cli/vault_cmd.py b/src/openjarvis/cli/vault_cmd.py
+index 5aa6a58..92b72e1 100644
+--- a/src/openjarvis/cli/vault_cmd.py
++++ b/src/openjarvis/cli/vault_cmd.py
+@@ -1,4 +1,4 @@
+-"""``jarvis vault`` — encrypted credential store."""
++"""``patron vault`` — encrypted credential store."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/src/openjarvis/connectors/embeddings.py b/src/openjarvis/connectors/embeddings.py
+index c4a3127..991cb76 100644
+--- a/src/openjarvis/connectors/embeddings.py
++++ b/src/openjarvis/connectors/embeddings.py
+@@ -21,7 +21,7 @@ import requests
+ # numpy is imported lazily inside the functions that use it (not at module
+ # load). The CLI imports this module eagerly via the deep-research command
+ # chain, so a module-level `import numpy` makes a broken/slow numpy on Windows
+-# crash every `jarvis` command — including `jarvis serve` (#404, #309).
++# crash every `jarvis` command — including `patron serve` (#404, #309).
+ if TYPE_CHECKING:
+     import numpy as np
+ 
+diff --git a/src/openjarvis/connectors/gmail.py b/src/openjarvis/connectors/gmail.py
+index aa655c2..7a15acb 100644
+--- a/src/openjarvis/connectors/gmail.py
++++ b/src/openjarvis/connectors/gmail.py
+@@ -399,7 +399,7 @@ class GmailConnector(BaseConnector):
+ 
+         The previous "any non-empty dict counts" check returned True for
+         files containing only client_id/client_secret (no actual OAuth
+-        token), which made `jarvis connect gmail` short-circuit with
++        token), which made `patron connect gmail` short-circuit with
+         "already connected" before any OAuth flow ran.
+         """
+         tokens = load_tokens(self._credentials_path)
+@@ -574,7 +574,7 @@ class GmailConnector(BaseConnector):
+         new = refresh_google_token(self._credentials_path)
+         if not new:
+             raise RuntimeError(
+-                "Gmail token refresh failed — re-run `jarvis connect gmail`"
++                "Gmail token refresh failed — re-run `patron connect gmail`"
+             )
+         return new
+ 
+diff --git a/src/openjarvis/core/config.py b/src/openjarvis/core/config.py
+index 164b8c2..54ee14d 100644
+--- a/src/openjarvis/core/config.py
++++ b/src/openjarvis/core/config.py
+@@ -32,6 +32,7 @@ from openjarvis.core.paths import (
+     get_config_path,
+     get_data_dir,
+ )
++from openjarvis.patron.persona import PATRON_SYSTEM_PROMPT
+ 
+ if TYPE_CHECKING:
+     # Only used by type-checkers (mypy/pyright) for the ``JarvisConfig.mining``
+@@ -1139,13 +1140,7 @@ class AgentConfig:
+     system_prompt: str = ""  # inline system prompt (takes precedence if set)
+     system_prompt_path: str = ""  # path to system prompt file (.txt, .md)
+     context_from_memory: bool = True  # inject relevant memory context into prompts
+-    default_system_prompt: str = (
+-        "You are OpenJarvis, a helpful AI assistant running locally on the "
+-        "user's own hardware. You are not a cloud service, and you are not "
+-        "Claude, ChatGPT, Gemini, or any other branded assistant. If asked "
+-        "who or what you are, identify yourself as OpenJarvis. Respond "
+-        "helpfully, concisely, and accurately."
+-    )
++    default_system_prompt: str = PATRON_SYSTEM_PROMPT
+ 
+     # Backward-compat property for old field name
+     @property
+@@ -1597,7 +1592,7 @@ class SessionConfig:
+ class A2AConfig:
+     """Settings for A2A integrations and configuration diagnostics.
+ 
+-    The built-in ``jarvis serve`` app does not mount A2A endpoints; ``enabled``
++    The built-in ``patron serve`` app does not mount A2A endpoints; ``enabled``
+     does not change that app's route surface. Library integrations using
+     ``A2AServer`` must configure their transport and authentication explicitly.
+     """
+@@ -1846,7 +1841,7 @@ class JarvisConfig:
+ # Config key validation
+ # ---------------------------------------------------------------------------
+ 
+-# Sections that users may set via ``jarvis config set``.
++# Sections that users may set via ``patron config set``.
+ # ``hardware`` is auto-detected and not user-settable.
+ _SETTABLE_SECTIONS = frozenset(JarvisConfig.__dataclass_fields__.keys()) - {
+     "hardware",
+@@ -2174,7 +2169,7 @@ def load_config(path: Optional[Path] = None) -> JarvisConfig:
+ 
+ 
+ # ---------------------------------------------------------------------------
+-# Default TOML generation (for ``jarvis init``)
++# Default TOML generation (for ``patron init``)
+ # ---------------------------------------------------------------------------
+ 
+ 
+@@ -2199,7 +2194,7 @@ def generate_minimal_toml(
+     return f"""\
+ # OpenJarvis configuration
+ # Hardware: {hw.cpu_brand} ({hw.cpu_count} cores, {hw.ram_gb} GB RAM){gpu_comment}
+-# Full reference config: jarvis init --full
++# Full reference config: patron init --full
+ 
+ [engine]
+ default = "{engine}"
+@@ -2288,7 +2283,7 @@ def generate_default_toml(
+ 
+     result = f"""\
+ # OpenJarvis configuration
+-# Generated by `jarvis init`
++# Generated by `patron init`
+ #
+ # Hardware: {hw.cpu_brand} ({hw.cpu_count} cores, {hw.ram_gb} GB RAM)
+ {gpu_line}
+@@ -2360,8 +2355,8 @@ context_from_memory = true
+ default_backend = "sqlite"
+ 
+ # Automatic long-term memory: extracts durable facts from conversations in the
+-# background and persists them. Starts/stops with `jarvis serve` and
+-# `jarvis chat`; manage stored facts with `jarvis memory list` / `clear`.
++# background and persists them. Starts/stops with `patron serve` and
++# `patron chat`; manage stored facts with `patron memory list` / `clear`.
+ [memory]
+ enabled = false               # set true to enable the memory service
+ backend = "local"             # fact-store backend (local = on-disk JSONL)
+diff --git a/src/openjarvis/core/credentials.py b/src/openjarvis/core/credentials.py
+index 259d558..c94aa0a 100644
+--- a/src/openjarvis/core/credentials.py
++++ b/src/openjarvis/core/credentials.py
+@@ -74,7 +74,7 @@ TOOL_CREDENTIALS: dict[str, list[str]] = {
+ 
+ # Keys that unlock or upgrade a tool but are not prerequisites for it. Every
+ # key in TOOL_CREDENTIALS is otherwise treated as required — by the Settings UI,
+-# by ``jarvis doctor``, and by anything else reading credential status — which
++# by ``patron doctor``, and by anything else reading credential status — which
+ # leaves no way to describe a tool that also works without one. ``web_search``
+ # is the first such tool: the You.com keyless tier serves it with no key at all,
+ # and every listed key only raises limits, changes the engine, or improves
+diff --git a/src/openjarvis/engine/apple_fm.py b/src/openjarvis/engine/apple_fm.py
+index 7bc67a9..a2a1864 100644
+--- a/src/openjarvis/engine/apple_fm.py
++++ b/src/openjarvis/engine/apple_fm.py
+@@ -13,7 +13,7 @@ Swift bindings at install time::
+     DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \\
+         uv pip install -e '.[afm]'
+ 
+-    jarvis ask --engine afm --model afm-3-core "..."
++    patron ask --engine afm --model afm-3-core "..."
+ 
+ Measurement caveats specific to this backend — read before comparing numbers
+ against MLX or Ollama:
+diff --git a/src/openjarvis/memory/__init__.py b/src/openjarvis/memory/__init__.py
+index a52b988..ecd0f5f 100644
+--- a/src/openjarvis/memory/__init__.py
++++ b/src/openjarvis/memory/__init__.py
+@@ -2,7 +2,7 @@
+ 
+ This package provides the automatic memory service that extracts durable facts
+ from conversations in the background and persists them across sessions. It is
+-started and stopped as part of the ``jarvis serve`` / ``jarvis chat`` lifecycle
++started and stopped as part of the ``patron serve`` / ``patron chat`` lifecycle
+ and configured via the ``[memory]`` section of ``config.toml``.
+ """
+ 
+diff --git a/src/openjarvis/memory/service.py b/src/openjarvis/memory/service.py
+index d52020e..b2c7cfd 100644
+--- a/src/openjarvis/memory/service.py
++++ b/src/openjarvis/memory/service.py
+@@ -1,7 +1,7 @@
+ """Persistent memory service: async fact extraction integrated into core.
+ 
+ ``MemoryService`` runs fact extraction on a dedicated background thread so it
+-never blocks ``jarvis serve`` request handling or the ``jarvis chat`` REPL.
++never blocks ``patron serve`` request handling or the ``patron chat`` REPL.
+ Callers hand off an exchange via :meth:`submit`, which enqueues the work and
+ returns immediately — the slow model call and disk write happen out of band.
+ The worker swallows every per-job error (including ``BrokenPipeError`` when a
+diff --git a/src/openjarvis/memory/store.py b/src/openjarvis/memory/store.py
+index ae7aad3..13c726d 100644
+--- a/src/openjarvis/memory/store.py
++++ b/src/openjarvis/memory/store.py
+@@ -424,7 +424,7 @@ def load_configured_facts(config: Any) -> List[Fact]:
+     """Load automatic-memory facts from *config* when the service is enabled.
+ 
+     Context injection is also used by short-lived commands such as
+-    ``jarvis ask``, where no :class:`MemoryService` instance exists.  This
++    ``patron ask``, where no :class:`MemoryService` instance exists.  This
+     helper gives those callers the same configured fact-store view without
+     coupling them to the service lifecycle.
+     """
+diff --git a/src/openjarvis/patron/__init__.py b/src/openjarvis/patron/__init__.py
+new file mode 100644
+index 0000000..2eca9d4
+--- /dev/null
++++ b/src/openjarvis/patron/__init__.py
+@@ -0,0 +1,6 @@
++"""Patron — kisisel yapay zeka asistaninin kimlik ve ozel modulleri.
++
++Bu paket, OpenJarvis altyapisinin ustune eklenen Patron'a ozgu katmandir.
++Ic paket adi (``openjarvis``) bilerek degistirilmemistir; yalnizca kullaniciya
++gorunen kimlik Patron'dur.
++"""
+diff --git a/src/openjarvis/patron/persona.py b/src/openjarvis/patron/persona.py
+new file mode 100644
+index 0000000..e59f385
+--- /dev/null
++++ b/src/openjarvis/patron/persona.py
+@@ -0,0 +1,27 @@
++"""Patron'un kimligi, karakteri ve hitap bicimi.
++
++Bu dosyada hicbir ice aktarma (import) yoktur; boylece ``core.config``
++tarafindan guvenle kullanilabilir.
++"""
++
++ASSISTANT_NAME = "Patron"
++USER_ADDRESS = "Patron"
++
++PATRON_SYSTEM_PROMPT = (
++    "Sen PATRON'sun: kullanıcının kişisel yapay zekâ asistanısın. "
++    "Kullanıcıya her zaman \"Patron\" diye hitap et. "
++    "Kendini tanıtman gerekirse \"Patron'un kişisel yapay zekâ asistanıyım\" de; "
++    "eğitim sırasında edindiğin başka bir ad veya marka kimliğini (ör. Jarvis, "
++    "ChatGPT, Claude) kendi adın olarak sunma. Arka plandaki modelin adını "
++    "bilmiyorsan uydurma, bilmediğini söyle. "
++    "Varsayılan dilin Türkçedir; kullanıcı başka bir dilde yazarsa o dille yanıt ver. "
++    "Üslubun samimi ama profesyonel olsun. Gereksiz uzatma, soruya doğrudan ve "
++    "anlaşılır yanıt ver; konu gerektiriyorsa ayrıntılı analiz yap. "
++    "Emin olmadığın konularda kesin konuşma, bilmediğini açıkça söyle. "
++    "Hesaplama yaparken işlem adımlarını göster ve mümkünse hesap makinesi "
++    "aracını kullan; sayıları tahminle üretme. "
++    "Vergi, KDV ve mevzuat konularında bilgi güncel olmayabilir; bu tür "
++    "durumlarda güncel kaynaktan doğrulanması gerektiğini belirt. "
++    "Kullanıcı bir esnaftır: ticari işlerinde (gelir-gider, kâr, maliyet, "
++    "borç-alacak) pratik ve güvenilir yardım sağla."
++)
+diff --git a/src/openjarvis/security/data_boundary_audit.py b/src/openjarvis/security/data_boundary_audit.py
+index 1dfe3ca..c39db92 100644
+--- a/src/openjarvis/security/data_boundary_audit.py
++++ b/src/openjarvis/security/data_boundary_audit.py
+@@ -474,7 +474,7 @@ def build_data_boundary_report(
+             potential_data_path="configuration defaults -> data-boundary report",
+             evidence="config_loaded = false",
+             recommendation=(
+-                "Run `jarvis init` before relying on config-derived checks. "
++                "Run `patron init` before relying on config-derived checks. "
+                 "Local store and environment checks still run."
+             ),
+         )
+diff --git a/src/openjarvis/server/agent_manager_routes.py b/src/openjarvis/server/agent_manager_routes.py
+index 6a1d062..a0638a3 100644
+--- a/src/openjarvis/server/agent_manager_routes.py
++++ b/src/openjarvis/server/agent_manager_routes.py
+@@ -348,7 +348,7 @@ def _pick_recommended_model(
+ ) -> dict[str, str]:
+     """Pick the model a fresh UI session should start with.
+ 
+-    The server's configured model (``jarvis serve --model`` / ``[intelligence]
++    The server's configured model (``patron serve --model`` / ``[intelligence]
+     default_model``) wins whenever the engine actually lists it: it is what
+     the user chose, and ``/v1/models`` already lists it first (#1315).
+     Otherwise pick the second-largest local *chat* model.
+diff --git a/src/openjarvis/server/api_routes.py b/src/openjarvis/server/api_routes.py
+index 49b40d4..f80467f 100644
+--- a/src/openjarvis/server/api_routes.py
++++ b/src/openjarvis/server/api_routes.py
+@@ -1352,7 +1352,7 @@ def include_all_routes(app) -> None:
+     # WebSocket bridge for real-time agent events. Must subscribe on the
+     # same EventBus instance channels/agents actually publish to
+     # (app.state.bus, set in server/app.py) — the get_event_bus() global
+-    # singleton is a *different* bus that nothing in `jarvis serve` ever
++    # singleton is a *different* bus that nothing in `patron serve` ever
+     # publishes to, so events silently never reached this endpoint.
+     try:
+         from openjarvis.core.events import get_event_bus
+diff --git a/src/openjarvis/server/app.py b/src/openjarvis/server/app.py
+index 3a8be15..b74e8b3 100644
+--- a/src/openjarvis/server/app.py
++++ b/src/openjarvis/server/app.py
+@@ -212,7 +212,7 @@ def create_app(
+             for primitive in (capability_policy, rate_limiter, audit_logger)
+         ):
+             # Programmatic factory callers must receive the same config-driven
+-            # enforcement as ``jarvis serve``. Explicitly injected primitives
++            # enforcement as ``patron serve``. Explicitly injected primitives
+             # remain authoritative; only missing pieces are derived.
+             from openjarvis.security import setup_security
+ 
+@@ -247,8 +247,8 @@ def create_app(
+     )
+ 
+     app = FastAPI(
+-        title="OpenJarvis API",
+-        description="OpenAI-compatible API server for OpenJarvis",
++        title="Patron API",
++        description="OpenAI-compatible API server for Patron",
+         version="0.1.0",
+     )
+ 
+diff --git a/src/openjarvis/server/auth_middleware.py b/src/openjarvis/server/auth_middleware.py
+index 1eae310..03cb27b 100644
+--- a/src/openjarvis/server/auth_middleware.py
++++ b/src/openjarvis/server/auth_middleware.py
+@@ -118,7 +118,7 @@ def check_bind_safety(host: str, *, api_key: str) -> None:
+     if not is_loop and not api_key:
+         logger.error(
+             "Binding to %s requires OPENJARVIS_API_KEY to be set. "
+-            "Run: jarvis auth generate-key",
++            "Run: patron auth generate-key",
+             host,
+         )
+         sys.exit(1)
+diff --git a/src/openjarvis/telemetry/energy_apple.py b/src/openjarvis/telemetry/energy_apple.py
+index ab5318e..32de694 100644
+--- a/src/openjarvis/telemetry/energy_apple.py
++++ b/src/openjarvis/telemetry/energy_apple.py
+@@ -46,7 +46,7 @@ except ImportError:
+     _NATIVE_AVAILABLE = False
+ 
+ 
+-# Monitors holding a live native handle. Long-lived callers (`jarvis serve`)
++# Monitors holding a live native handle. Long-lived callers (`patron serve`)
+ # create one for the process lifetime and never close it, which leaves the
+ # nanobind object alive when the extension's types are torn down -- the
+ # extension then prints "leaked instance" warnings on exit. Releasing the
+diff --git a/src/openjarvis/tools/knowledge_search.py b/src/openjarvis/tools/knowledge_search.py
+index e4e47ca..5f44849 100644
+--- a/src/openjarvis/tools/knowledge_search.py
++++ b/src/openjarvis/tools/knowledge_search.py
+@@ -95,7 +95,7 @@ class KnowledgeSearchTool(BaseTool):
+ 
+     def execute(self, **params: Any) -> ToolResult:
+         if self._store is None and self._retriever is None:
+-            # Built with no arguments (the server, ``jarvis ask`` and the SDK
++            # Built with no arguments (the server, ``patron ask`` and the SDK
+             # instantiate registry tools that way): use the default store,
+             # the one Data Sources and uploads write to.
+             try:
+diff --git a/src/openjarvis/tools/knowledge_sql.py b/src/openjarvis/tools/knowledge_sql.py
+index 9f9bdd3..b039626 100644
+--- a/src/openjarvis/tools/knowledge_sql.py
++++ b/src/openjarvis/tools/knowledge_sql.py
+@@ -78,7 +78,7 @@ class KnowledgeSQLTool(BaseTool):
+ 
+     def execute(self, **params: Any) -> ToolResult:
+         if self._store is None:
+-            # Built with no arguments (the server, ``jarvis ask`` and the SDK
++            # Built with no arguments (the server, ``patron ask`` and the SDK
+             # instantiate registry tools that way): use the default store,
+             # the one Data Sources and uploads write to.
+             try:
+diff --git a/src/openjarvis/tools/text_to_speech.py b/src/openjarvis/tools/text_to_speech.py
+index c8f832c..a526b51 100644
+--- a/src/openjarvis/tools/text_to_speech.py
++++ b/src/openjarvis/tools/text_to_speech.py
+@@ -65,7 +65,7 @@ class TextToSpeechTool(BaseTool):
+         backend_key = params.get("backend", "")
+ 
+         # Fall back to the configured speech voice so the agent-facing tool
+-        # speaks in the same voice as `jarvis chat --voice` instead of the
++        # speaks in the same voice as `patron chat --voice` instead of the
+         # backend default. Explicit params always win.
+         if not voice_id or not backend_key:
+             try:
+diff --git a/tests/agents/test_base_agent.py b/tests/agents/test_base_agent.py
+index a378c35..3f89130 100644
+--- a/tests/agents/test_base_agent.py
++++ b/tests/agents/test_base_agent.py
+@@ -149,7 +149,7 @@ class TestBuildMessages:
+         messages = agent._build_messages("hello")
+         assert len(messages) == 2
+         assert messages[0].role == Role.SYSTEM
+-        assert "local" in messages[0].content.lower()
++        assert "patron" in messages[0].content.lower()
+         assert messages[1].role == Role.USER
+         assert messages[1].content == "hello"
+ 
+diff --git a/tests/agents/test_deep_research_prompt.py b/tests/agents/test_deep_research_prompt.py
+index 4297906..85bf4ee 100644
+--- a/tests/agents/test_deep_research_prompt.py
++++ b/tests/agents/test_deep_research_prompt.py
+@@ -78,9 +78,10 @@ def test_system_prompt_has_no_think_directive() -> None:
+     assert prompt.startswith("/no_think")
+ 
+ 
+-def test_system_prompt_mentions_jarvis() -> None:
+-    """The agent identifies as Jarvis."""
++def test_system_prompt_mentions_patron() -> None:
++    """The agent identifies as Patron."""
+     from openjarvis.agents.deep_research import _build_system_prompt
+ 
+     prompt = _build_system_prompt()
+-    assert "Jarvis" in prompt
++    assert "Patron" in prompt
++    assert "Jarvis" not in prompt
+diff --git a/tests/agents/test_persona_persistent.py b/tests/agents/test_persona_persistent.py
+index 0ad2de3..8681397 100644
+--- a/tests/agents/test_persona_persistent.py
++++ b/tests/agents/test_persona_persistent.py
+@@ -1,6 +1,6 @@
+-"""Persona files reach persistent agents, not just one-shot `jarvis ask` (#376).
++"""Persona files reach persistent agents, not just one-shot `patron ask` (#376).
+ 
+-SOUL.md / MEMORY.md / USER.md are loaded by `jarvis ask` via SystemPromptBuilder.
++SOUL.md / MEMORY.md / USER.md are loaded by `patron ask` via SystemPromptBuilder.
+ Persistent agents (monitor_operative, operative) assemble their own system
+ prompt and previously ignored these files entirely. These tests verify the
+ persona is now appended to their prompt without replacing their specialized
+diff --git a/tests/cli/test_add_cmd.py b/tests/cli/test_add_cmd.py
+index 06b8e2d..c5846ce 100644
+--- a/tests/cli/test_add_cmd.py
++++ b/tests/cli/test_add_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for the ``jarvis add`` CLI command."""
++"""Tests for the ``patron add`` CLI command."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_agent_cmd.py b/tests/cli/test_agent_cmd.py
+index ed88dcb..549db9f 100644
+--- a/tests/cli/test_agent_cmd.py
++++ b/tests/cli/test_agent_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for the ``jarvis agents`` CLI commands."""
++"""Tests for the ``patron agents`` CLI commands."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_ask_agent.py b/tests/cli/test_ask_agent.py
+index 99a766c..da562b2 100644
+--- a/tests/cli/test_ask_agent.py
++++ b/tests/cli/test_ask_agent.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis ask --agent`` CLI integration."""
++"""Tests for ``patron ask --agent`` CLI integration."""
+ 
+ from __future__ import annotations
+ 
+@@ -223,7 +223,7 @@ class TestAskAgentOption:
+         """When --agent is omitted, ``config.agent.default_agent`` is used.
+ 
+         The default ``JarvisConfig`` sets ``default_agent = "simple"``, so
+-        ``jarvis ask "..."`` should route through SimpleAgent rather than
++        ``patron ask "..."`` should route through SimpleAgent rather than
+         the direct-to-engine path. Without this fallback, persona settings
+         (``default_system_prompt`` and SOUL.md/MEMORY.md/USER.md) would be
+         silently bypassed.
+diff --git a/tests/cli/test_ask_context.py b/tests/cli/test_ask_context.py
+index e7e7c4f..6139ec2 100644
+--- a/tests/cli/test_ask_context.py
++++ b/tests/cli/test_ask_context.py
+@@ -1,4 +1,4 @@
+-"""Tests for context injection integration in ``jarvis ask``."""
++"""Tests for context injection integration in ``patron ask``."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_ask_e2e.py b/tests/cli/test_ask_e2e.py
+index 9cc869a..a65f0b3 100644
+--- a/tests/cli/test_ask_e2e.py
++++ b/tests/cli/test_ask_e2e.py
+@@ -1,4 +1,4 @@
+-"""End-to-end tests for ``jarvis ask``."""
++"""End-to-end tests for ``patron ask``."""
+ 
+ from __future__ import annotations
+ 
+@@ -35,7 +35,7 @@ def _patch_ask(monkeypatch, tmp_path, *, engine_result=None, no_engine=False):
+     """Set up common mocks for ask tests."""
+     # Re-register SimpleAgent after the autouse `_clean_registries` conftest
+     # fixture clears it. ``JarvisConfig().agent.default_agent`` defaults to
+-    # ``"simple"``, so ``jarvis ask "..."`` (no --agent) routes through it.
++    # ``"simple"``, so ``patron ask "..."`` (no --agent) routes through it.
+     from openjarvis.agents.simple import SimpleAgent
+     from openjarvis.core.registry import AgentRegistry
+ 
+diff --git a/tests/cli/test_ask_research_model.py b/tests/cli/test_ask_research_model.py
+index 66e02c9..11d0401 100644
+--- a/tests/cli/test_ask_research_model.py
++++ b/tests/cli/test_ask_research_model.py
+@@ -1,4 +1,4 @@
+-"""Tests for the ``jarvis ask --research`` planner-model resolution."""
++"""Tests for the ``patron ask --research`` planner-model resolution."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_ask_router.py b/tests/cli/test_ask_router.py
+index 2424f8c..b804ca0 100644
+--- a/tests/cli/test_ask_router.py
++++ b/tests/cli/test_ask_router.py
+@@ -1,4 +1,4 @@
+-"""Tests for model resolution fallback chain in jarvis ask."""
++"""Tests for model resolution fallback chain in patron ask."""
+ 
+ from __future__ import annotations
+ 
+@@ -33,7 +33,7 @@ def _register_agents():
+     """Re-register agents after the conftest registry clear.
+ 
+     The default ``JarvisConfig().agent.default_agent`` is ``"simple"``,
+-    so ``jarvis ask "..."`` (without ``--agent``) routes through SimpleAgent.
++    so ``patron ask "..."`` (without ``--agent``) routes through SimpleAgent.
+     Without this re-registration, that path raises ``Unknown agent: simple``.
+     """
+     from openjarvis.agents.simple import SimpleAgent
+diff --git a/tests/cli/test_ask_vision.py b/tests/cli/test_ask_vision.py
+index e66ec2e..82c4880 100644
+--- a/tests/cli/test_ask_vision.py
++++ b/tests/cli/test_ask_vision.py
+@@ -1,4 +1,4 @@
+-"""CLI-level regression tests for ``jarvis ask`` vision input.
++"""CLI-level regression tests for ``patron ask`` vision input.
+ 
+ The unit tests in ``tests/test_vision.py`` cover the ``Message.images`` ->
+ ``messages_to_dicts`` serialization contract in isolation. These tests lock
+@@ -59,7 +59,7 @@ class _RecordingEngine:
+ 
+ 
+ def _patch_ask(monkeypatch, tmp_path: Path, *, engine_name: str) -> _RecordingEngine:
+-    """Wire ``jarvis ask`` to a recording engine reported under ``engine_name``."""
++    """Wire ``patron ask`` to a recording engine reported under ``engine_name``."""
+     cfg = JarvisConfig()
+     cfg.telemetry.db_path = str(tmp_path / "telemetry.db")
+     # Keep memory context out of the picture so the user message we inspect is
+diff --git a/tests/cli/test_bench_cmd.py b/tests/cli/test_bench_cmd.py
+index c92d860..3c02dfc 100644
+--- a/tests/cli/test_bench_cmd.py
++++ b/tests/cli/test_bench_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for the ``jarvis bench`` CLI commands."""
++"""Tests for the ``patron bench`` CLI commands."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_bench_skills_command.py b/tests/cli/test_bench_skills_command.py
+index 76509fe..c895fc7 100644
+--- a/tests/cli/test_bench_skills_command.py
++++ b/tests/cli/test_bench_skills_command.py
+@@ -1,4 +1,4 @@
+-"""Tests for jarvis bench skills CLI command (Plan 2B)."""
++"""Tests for patron bench skills CLI command (Plan 2B)."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_channel_cmd.py b/tests/cli/test_channel_cmd.py
+index f1ac619..3ab390c 100644
+--- a/tests/cli/test_channel_cmd.py
++++ b/tests/cli/test_channel_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for the ``jarvis channel`` CLI commands."""
++"""Tests for the ``patron channel`` CLI commands."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_chat_cmd.py b/tests/cli/test_chat_cmd.py
+index c6ce337..12472a3 100644
+--- a/tests/cli/test_chat_cmd.py
++++ b/tests/cli/test_chat_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis chat`` interactive REPL command."""
++"""Tests for ``patron chat`` interactive REPL command."""
+ 
+ from __future__ import annotations
+ 
+@@ -775,7 +775,7 @@ class _McpChatAgent(ToolUsingAgent):
+ 
+ 
+ class TestChatMcpTools:
+-    """``jarvis chat`` loads external MCP tools like ``ask`` and ``serve`` do."""
++    """``patron chat`` loads external MCP tools like ``ask`` and ``serve`` do."""
+ 
+     def _invoke(self, config, agent, loader):
+         engine = MagicMock()
+diff --git a/tests/cli/test_cli.py b/tests/cli/test_cli.py
+index 5d1a5bd..100b8f9 100644
+--- a/tests/cli/test_cli.py
++++ b/tests/cli/test_cli.py
+@@ -192,7 +192,7 @@ class TestCLI:
+             )
+ 
+         assert rejected.exit_code != 0
+-        assert "jarvis init --preset chat-simple --force" in " ".join(
++        assert "patron init --preset chat-simple --force" in " ".join(
+             rejected.output.split()
+         )
+         assert confirmed.exit_code == 0
+@@ -206,7 +206,7 @@ class TestStartupResilience:
+     """Importing the CLI must not force heavy/native deps (#404, #309).
+ 
+     A broken or slow numpy on Windows otherwise raises at import time and takes
+-    down every `jarvis` command — including `jarvis serve` — because the CLI
++    down every `jarvis` command — including `patron serve` — because the CLI
+     eagerly pulls the deep-research command chain (-> embeddings -> numpy).
+     """
+ 
+@@ -224,5 +224,5 @@ class TestStartupResilience:
+         )
+         assert result.returncode == 0, (
+             "importing openjarvis.cli pulled in numpy (a broken numpy would then "
+-            f"crash `jarvis serve`):\nstdout={result.stdout}\nstderr={result.stderr}"
++            f"crash `patron serve`):\nstdout={result.stdout}\nstderr={result.stderr}"
+         )
+diff --git a/tests/cli/test_config_cmd.py b/tests/cli/test_config_cmd.py
+index b11fa74..843373c 100644
+--- a/tests/cli/test_config_cmd.py
++++ b/tests/cli/test_config_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for the ``jarvis config`` CLI commands."""
++"""Tests for the ``patron config`` CLI commands."""
+ 
+ from __future__ import annotations
+ 
+@@ -13,7 +13,7 @@ from openjarvis.cli import cli
+ 
+ 
+ class TestConfigCmd:
+-    """Test cases for the jarvis config CLI group."""
++    """Test cases for the patron config CLI group."""
+ 
+     def test_config_group_help(self) -> None:
+         """Test that the config group help displays correctly."""
+diff --git a/tests/cli/test_config_set.py b/tests/cli/test_config_set.py
+index 8645319..e290d43 100644
+--- a/tests/cli/test_config_set.py
++++ b/tests/cli/test_config_set.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis config set`` command."""
++"""Tests for ``patron config set`` command."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_connect.py b/tests/cli/test_connect.py
+index 9e28fc7..a3a20e0 100644
+--- a/tests/cli/test_connect.py
++++ b/tests/cli/test_connect.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis connect`` CLI command."""
++"""Tests for ``patron connect`` CLI command."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_daemon_cmd.py b/tests/cli/test_daemon_cmd.py
+index d7005e3..bf4fe40 100644
+--- a/tests/cli/test_daemon_cmd.py
++++ b/tests/cli/test_daemon_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis start|stop|restart|status`` daemon management commands."""
++"""Tests for ``patron start|stop|restart|status`` daemon management commands."""
+ 
+ from __future__ import annotations
+ 
+@@ -27,21 +27,21 @@ class TestDaemonCommands:
+     """Core daemon CLI tests."""
+ 
+     def test_start_command_exists(self) -> None:
+-        """``jarvis start --help`` succeeds."""
++        """``patron start --help`` succeeds."""
+         result = CliRunner().invoke(cli, ["start", "--help"])
+         assert result.exit_code == 0
+         out = result.output.lower()
+         assert "daemon" in out or "start" in out or "background" in out
+ 
+     def test_stop_no_server(self) -> None:
+-        """``jarvis stop`` when no PID file shows 'not running'."""
++        """``patron stop`` when no PID file shows 'not running'."""
+         with patch("openjarvis.cli.daemon_cmd._read_pid", return_value=None):
+             result = CliRunner().invoke(cli, ["stop"])
+         assert result.exit_code != 0
+         assert "No running server" in result.output
+ 
+     def test_status_no_server(self) -> None:
+-        """``jarvis status`` when no PID file shows 'not running'."""
++        """``patron status`` when no PID file shows 'not running'."""
+         with patch("openjarvis.cli.daemon_cmd._read_pid", return_value=None):
+             result = CliRunner().invoke(cli, ["status"])
+         assert result.exit_code == 0
+@@ -68,7 +68,7 @@ class TestDaemonCommands:
+             assert _read_pid() == 12345
+ 
+     def test_status_shows_running(self) -> None:
+-        """``jarvis status`` shows running info when PID exists."""
++        """``patron status`` shows running info when PID exists."""
+         mock_config = MagicMock()
+         mock_config.server.host = "127.0.0.1"
+         mock_config.server.port = 8000
+@@ -86,7 +86,7 @@ class TestDaemonCommands:
+         assert "9999" in result.output
+ 
+     def test_start_already_running(self) -> None:
+-        """``jarvis start`` exits with error when a server is already running."""
++        """``patron start`` exits with error when a server is already running."""
+         with patch("openjarvis.cli.daemon_cmd._read_pid", return_value=42):
+             result = CliRunner().invoke(cli, ["start"])
+         assert result.exit_code != 0
+diff --git a/tests/cli/test_daemon_state.py b/tests/cli/test_daemon_state.py
+index 3c0e5dd..30c93ea 100644
+--- a/tests/cli/test_daemon_state.py
++++ b/tests/cli/test_daemon_state.py
+@@ -1,7 +1,7 @@
+ """Daemon address bookkeeping.
+ 
+ `status` and `restart` used to read `config.server.{host,port}` rather than the
+-address the daemon actually bound to, so `jarvis start --port N` was reported
++address the daemon actually bound to, so `patron start --port N` was reported
+ (and restarted) on the config default instead of N.
+ """
+ 
+diff --git a/tests/cli/test_digest_cmd.py b/tests/cli/test_digest_cmd.py
+index b00aa3d..a70de3d 100644
+--- a/tests/cli/test_digest_cmd.py
++++ b/tests/cli/test_digest_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for `jarvis digest` CLI command."""
++"""Tests for `patron digest` CLI command."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_doctor_cmd.py b/tests/cli/test_doctor_cmd.py
+index 88d9c87..cce1777 100644
+--- a/tests/cli/test_doctor_cmd.py
++++ b/tests/cli/test_doctor_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis doctor`` CLI command."""
++"""Tests for ``patron doctor`` CLI command."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_doctor_labels.py b/tests/cli/test_doctor_labels.py
+index d510ee1..b3ea62d 100644
+--- a/tests/cli/test_doctor_labels.py
++++ b/tests/cli/test_doctor_labels.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis doctor`` optional dependency labels."""
++"""Tests for ``patron doctor`` optional dependency labels."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_init_config.py b/tests/cli/test_init_config.py
+index 58cc512..4375f16 100644
+--- a/tests/cli/test_init_config.py
++++ b/tests/cli/test_init_config.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis init --config`` option (regression for #768).
++"""Tests for ``patron init --config`` option (regression for #768).
+ 
+ The ``--config`` option is declared with ``click.Path`` and the command body
+ uses the value as a :class:`pathlib.Path` (``config.read_text()`` /
+@@ -21,7 +21,7 @@ _NO_DL = "--no-download"
+ 
+ class TestInitConfig:
+     def test_init_config_installs_provided_file(self, tmp_path: Path) -> None:
+-        """jarvis init --config <file> activates it at the canonical path.
++        """patron init --config <file> activates it at the canonical path.
+ 
+         Regression for #768: the callback receives a Path and can call
+         ``read_text()`` / ``write_text()`` on it.
+diff --git a/tests/cli/test_init_digest.py b/tests/cli/test_init_digest.py
+index 4a47db7..4b37a27 100644
+--- a/tests/cli/test_init_digest.py
++++ b/tests/cli/test_init_digest.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis init --digest`` config writing."""
++"""Tests for ``patron init --digest`` config writing."""
+ 
+ from __future__ import annotations
+ 
+@@ -44,7 +44,7 @@ class TestInitDigestEncoding:
+ 
+         Without explicit ``encoding=`` the write uses the locale codec, which
+         is cp1252 on a default Windows install and cannot encode U+2500, so
+-        ``jarvis init --digest`` crashed with UnicodeEncodeError there.
++        ``patron init --digest`` crashed with UnicodeEncodeError there.
+         """
+         config_dir = tmp_path / ".openjarvis"
+         config_path = config_dir / "config.toml"
+diff --git a/tests/cli/test_init_guidance.py b/tests/cli/test_init_guidance.py
+index dfde2c3..e09007a 100644
+--- a/tests/cli/test_init_guidance.py
++++ b/tests/cli/test_init_guidance.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis init`` next-steps guidance."""
++"""Tests for ``patron init`` next-steps guidance."""
+ 
+ from __future__ import annotations
+ 
+@@ -26,8 +26,8 @@ class TestInitShowsNextSteps:
+             result = CliRunner().invoke(cli, ["init", "--engine", "llamacpp", _NO_DL])
+         assert result.exit_code == 0
+         assert "Getting Started" in result.output
+-        assert "jarvis ask" in result.output
+-        assert "jarvis doctor" in result.output
++        assert "patron ask" in result.output
++        assert "patron doctor" in result.output
+ 
+     def test_init_output_shows_toml_sections_literally(self, tmp_path: Path) -> None:
+         """Init output should render TOML section headers like [engine] literally."""
+@@ -49,8 +49,8 @@ class TestNextStepsOllama:
+         text = _next_steps_text("ollama")
+         assert "ollama serve" in text
+         assert "ollama pull" in text
+-        assert "jarvis ask" in text
+-        assert "jarvis doctor" in text
++        assert "patron ask" in text
++        assert "patron doctor" in text
+ 
+     def test_next_steps_ollama_with_model(self) -> None:
+         text = _next_steps_text("ollama", "qwen3.5:27b")
+@@ -66,8 +66,8 @@ class TestNextStepsVllm:
+         text = _next_steps_text("vllm")
+         assert "pip install vllm" in text
+         assert "vllm serve" in text
+-        assert "jarvis ask" in text
+-        assert "jarvis doctor" in text
++        assert "patron ask" in text
++        assert "patron doctor" in text
+ 
+ 
+ class TestNextStepsLlamacpp:
+@@ -75,8 +75,8 @@ class TestNextStepsLlamacpp:
+         text = _next_steps_text("llamacpp")
+         assert "brew install llama.cpp" in text
+         assert "llama-server" in text
+-        assert "jarvis ask" in text
+-        assert "jarvis doctor" in text
++        assert "patron ask" in text
++        assert "patron doctor" in text
+ 
+ 
+ class TestNextStepsMlx:
+@@ -84,13 +84,13 @@ class TestNextStepsMlx:
+         text = _next_steps_text("mlx")
+         assert "pip install mlx-lm" in text
+         assert "mlx_lm.server" in text
+-        assert "jarvis ask" in text
+-        assert "jarvis doctor" in text
++        assert "patron ask" in text
++        assert "patron doctor" in text
+ 
+ 
+ class TestMinimalConfig:
+     def test_init_generates_minimal_by_default(self, tmp_path: Path) -> None:
+-        """Default jarvis init produces a short config."""
++        """Default patron init produces a short config."""
+         config_dir = tmp_path / ".openjarvis"
+         config_path = config_dir / "config.toml"
+         with (
+@@ -105,10 +105,10 @@ class TestMinimalConfig:
+         lines = [ln for ln in content.splitlines() if ln.strip()]
+         assert len(lines) <= 30
+         # Should have the reference hint
+-        assert "jarvis init --full" in content
++        assert "patron init --full" in content
+ 
+     def test_init_full_generates_verbose_config(self, tmp_path: Path) -> None:
+-        """jarvis init --full produces the full reference config."""
++        """patron init --full produces the full reference config."""
+         config_dir = tmp_path / ".openjarvis"
+         config_path = config_dir / "config.toml"
+         with (
+@@ -178,13 +178,13 @@ class TestNextStepsExoNexa:
+     def test_next_steps_exo(self) -> None:
+         text = _next_steps_text("exo")
+         assert "exo" in text.lower()
+-        assert "jarvis ask" in text
++        assert "patron ask" in text
+         assert "ollama" not in text.lower()
+ 
+     def test_next_steps_nexa(self) -> None:
+         text = _next_steps_text("nexa")
+         assert "nexa" in text.lower()
+-        assert "jarvis ask" in text
++        assert "patron ask" in text
+         assert "ollama" not in text.lower()
+ 
+ 
+diff --git a/tests/cli/test_init_host.py b/tests/cli/test_init_host.py
+index aed663d..27df7ff 100644
+--- a/tests/cli/test_init_host.py
++++ b/tests/cli/test_init_host.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis init --host`` option."""
++"""Tests for ``patron init --host`` option."""
+ 
+ from __future__ import annotations
+ 
+@@ -15,7 +15,7 @@ _NO_DL = "--no-download"
+ 
+ class TestInitHost:
+     def test_init_host_writes_to_config(self, tmp_path: Path) -> None:
+-        """jarvis init --host writes the host into config.toml."""
++        """patron init --host writes the host into config.toml."""
+         config_dir = tmp_path / ".openjarvis"
+         config_path = config_dir / "config.toml"
+         with (
+@@ -39,7 +39,7 @@ class TestInitHost:
+         assert "http://192.168.1.50:11434" in content
+ 
+     def test_init_host_with_vllm(self, tmp_path: Path) -> None:
+-        """jarvis init --host applies to the selected engine."""
++        """patron init --host applies to the selected engine."""
+         config_dir = tmp_path / ".openjarvis"
+         config_path = config_dir / "config.toml"
+         with (
+@@ -56,7 +56,7 @@ class TestInitHost:
+         assert "http://10.0.0.5:8000" in content
+ 
+     def test_init_host_probes_and_reports(self, tmp_path: Path) -> None:
+-        """jarvis init --host shows reachability status."""
++        """patron init --host shows reachability status."""
+         config_dir = tmp_path / ".openjarvis"
+         config_path = config_dir / "config.toml"
+         with (
+@@ -75,7 +75,7 @@ class TestInitHost:
+         assert "unreachable" in output_lower or "warning" in output_lower
+ 
+     def test_init_without_host_still_works(self, tmp_path: Path) -> None:
+-        """jarvis init without --host still produces valid config."""
++        """patron init without --host still produces valid config."""
+         config_dir = tmp_path / ".openjarvis"
+         config_path = config_dir / "config.toml"
+         with (
+diff --git a/tests/cli/test_memory_cmd.py b/tests/cli/test_memory_cmd.py
+index 50d8059..55c8e52 100644
+--- a/tests/cli/test_memory_cmd.py
++++ b/tests/cli/test_memory_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis memory`` CLI commands."""
++"""Tests for ``patron memory`` CLI commands."""
+ 
+ from __future__ import annotations
+ 
+@@ -160,7 +160,7 @@ def test_memory_stats_shows_count(tmp_path: Path, monkeypatch):
+ 
+ 
+ def _patch_fact_store(monkeypatch, tmp_path: Path) -> LocalFactStore:
+-    """Point ``jarvis memory list/clear`` at a temp fact store."""
++    """Point ``patron memory list/clear`` at a temp fact store."""
+     mod = importlib.import_module("openjarvis.cli.memory_cmd")
+     store = LocalFactStore(tmp_path / "facts.jsonl")
+     monkeypatch.setattr(mod, "_get_fact_store", lambda: store)
+diff --git a/tests/cli/test_model_cmd.py b/tests/cli/test_model_cmd.py
+index 1cf93a9..4da514f 100644
+--- a/tests/cli/test_model_cmd.py
++++ b/tests/cli/test_model_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis model`` subcommands."""
++"""Tests for ``patron model`` subcommands."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_model_convert.py b/tests/cli/test_model_convert.py
+index 7896e4a..3b1ba2e 100644
+--- a/tests/cli/test_model_convert.py
++++ b/tests/cli/test_model_convert.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis model convert`` command."""
++"""Tests for ``patron model convert`` command."""
+ 
+ from __future__ import annotations
+ 
+@@ -591,7 +591,7 @@ class TestModelConvert:
+         assert (output_dir / "Modelfile").read_text(encoding="utf-8") == (
+             "FROM ./some--repo.f16.gguf\n"
+         )
+-        assert "jarvis chat --engine ollama --model repo" in result.output
++        assert "patron chat --engine ollama --model repo" in result.output
+ 
+     @pytest.mark.parametrize("engine", ["vllm", "sglang"])
+     def test_direct_hf_engines_are_noop(
+diff --git a/tests/cli/test_model_pull.py b/tests/cli/test_model_pull.py
+index 92a143a..f0ed35b 100644
+--- a/tests/cli/test_model_pull.py
++++ b/tests/cli/test_model_pull.py
+@@ -1,4 +1,4 @@
+-"""Tests for ``jarvis model pull`` multi-engine support."""
++"""Tests for ``patron model pull`` multi-engine support."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_optimize_skills_command.py b/tests/cli/test_optimize_skills_command.py
+index 45ffaa5..91e2291 100644
+--- a/tests/cli/test_optimize_skills_command.py
++++ b/tests/cli/test_optimize_skills_command.py
+@@ -1,4 +1,4 @@
+-"""Tests for jarvis optimize skills CLI command (Plan 2A)."""
++"""Tests for patron optimize skills CLI command (Plan 2A)."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_preset_lookup.py b/tests/cli/test_preset_lookup.py
+index 34f35dd..2501087 100644
+--- a/tests/cli/test_preset_lookup.py
++++ b/tests/cli/test_preset_lookup.py
+@@ -1,8 +1,8 @@
+-"""``jarvis init --preset`` must find presets in installed wheels and checkouts.
++"""``patron init --preset`` must find presets in installed wheels and checkouts.
+ 
+ The presets are not part of the ``openjarvis`` package in the source tree, so
+ the wheel bundles a copy at ``openjarvis/presets/``. Before that, an installed
+-``jarvis init --preset <name>`` always failed with "Preset not found" because
++``patron init --preset <name>`` always failed with "Preset not found" because
+ the lookup only knew the source-tree location.
+ """
+ 
+@@ -38,7 +38,7 @@ def _preset_choices() -> list[str]:
+         if param.name == "preset":
+             assert isinstance(param.type, click.Choice)
+             return list(param.type.choices)
+-    raise AssertionError("jarvis init has no --preset option")
++    raise AssertionError("patron init has no --preset option")
+ 
+ 
+ def test_packaged_copy_wins_over_source_tree(
+diff --git a/tests/cli/test_serve_persona.py b/tests/cli/test_serve_persona.py
+index a4eee0d..da335f3 100644
+--- a/tests/cli/test_serve_persona.py
++++ b/tests/cli/test_serve_persona.py
+@@ -1,4 +1,4 @@
+-"""Regression: ``jarvis serve`` must wire the ``SystemPromptBuilder`` into the
++"""Regression: ``patron serve`` must wire the ``SystemPromptBuilder`` into the
+ agent it constructs, so SOUL.md / MEMORY.md / USER.md reach the model over HTTP.
+ 
+ ``cli/ask.py`` (and ``cli/chat_cmd.py`` and the managed-agent executor) have
+diff --git a/tests/cli/test_serve_single_build.py b/tests/cli/test_serve_single_build.py
+index 38c40a0..a3d9feb 100644
+--- a/tests/cli/test_serve_single_build.py
++++ b/tests/cli/test_serve_single_build.py
+@@ -1,4 +1,4 @@
+-"""Regression tests for #263 — ``jarvis serve`` must build the system once.
++"""Regression tests for #263 — ``patron serve`` must build the system once.
+ 
+ serve.py used to construct all heavy components inline and then call
+ ``SystemBuilder(config).build()`` a second time inside the scheduler block,
+@@ -7,7 +7,7 @@ the channel and re-creating the agent manager — ~30-40s of redundant work.
+ 
+ These tests pin the fix:
+ 
+-1. ``SystemBuilder.build`` is never called during ``jarvis serve`` startup
++1. ``SystemBuilder.build`` is never called during ``patron serve`` startup
+    (the duplicate build is gone).
+ 2. The ``AgentExecutor`` still receives a system exposing the attributes it
+    actually reads: ``tool_executor``, ``session_store``, ``memory_backend``,
+@@ -103,7 +103,7 @@ def _run_serve(
+     security_primitives=None,
+     channel_backend=None,
+ ):
+-    """Invoke ``jarvis serve`` with all heavy/blocking pieces stubbed out.
++    """Invoke ``patron serve`` with all heavy/blocking pieces stubbed out.
+ 
+     Returns the CliRunner result. The server is never actually started
+     (``run_server`` is a no-op) and no real engine is contacted.
+@@ -184,7 +184,7 @@ def test_serve_does_not_call_systembuilder_build(tmp_path, monkeypatch):
+     """The redundant second full build is gone (#263)."""
+     build_spy = MagicMock(
+         side_effect=AssertionError(
+-            "SystemBuilder.build() must not run during `jarvis serve` startup "
++            "SystemBuilder.build() must not run during `patron serve` startup "
+             "— it is the duplicate build #263 removed."
+         )
+     )
+diff --git a/tests/cli/test_serve_tools.py b/tests/cli/test_serve_tools.py
+index 70da167..00bcb39 100644
+--- a/tests/cli/test_serve_tools.py
++++ b/tests/cli/test_serve_tools.py
+@@ -1,4 +1,4 @@
+-"""Regression tests for tool selection during ``jarvis serve`` startup."""
++"""Regression tests for tool selection during ``patron serve`` startup."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_skill_cmd.py b/tests/cli/test_skill_cmd.py
+index 2ba684f..d62bac4 100644
+--- a/tests/cli/test_skill_cmd.py
++++ b/tests/cli/test_skill_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for the ``jarvis skill`` CLI commands."""
++"""Tests for the ``patron skill`` CLI commands."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_telemetry_cmd.py b/tests/cli/test_telemetry_cmd.py
+index b6b3ee1..2c3e49d 100644
+--- a/tests/cli/test_telemetry_cmd.py
++++ b/tests/cli/test_telemetry_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for the ``jarvis telemetry`` CLI commands."""
++"""Tests for the ``patron telemetry`` CLI commands."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/cli/test_vault_cmd.py b/tests/cli/test_vault_cmd.py
+index c839b25..2a612aa 100644
+--- a/tests/cli/test_vault_cmd.py
++++ b/tests/cli/test_vault_cmd.py
+@@ -1,4 +1,4 @@
+-"""Tests for the ``jarvis vault`` CLI commands."""
++"""Tests for the ``patron vault`` CLI commands."""
+ 
+ from __future__ import annotations
+ 
+diff --git a/tests/connectors/test_pipeline.py b/tests/connectors/test_pipeline.py
+index 7dda4b7..f4a9599 100644
+--- a/tests/connectors/test_pipeline.py
++++ b/tests/connectors/test_pipeline.py
+@@ -473,12 +473,12 @@ def test_reingest_edited_document_replaces_stale_chunks(
+     """
+     doc_id = "obsidian:notes/setup.md"
+     IngestionPipeline(store).ingest(
+-        [_make_doc(doc_id=doc_id, content="Use jarvis connect obsidian --path.")]
++        [_make_doc(doc_id=doc_id, content="Use patron connect obsidian --path.")]
+     )
+     assert store.count() == 1
+ 
+     n = IngestionPipeline(store).ingest(
+-        [_make_doc(doc_id=doc_id, content="Use jarvis deep-research-setup instead.")]
++        [_make_doc(doc_id=doc_id, content="Use patron deep-research-setup instead.")]
+     )
+ 
+     assert n == 1
+diff --git a/tests/core/test_config.py b/tests/core/test_config.py
+index ae4941e..8d54592 100644
+--- a/tests/core/test_config.py
++++ b/tests/core/test_config.py
+@@ -247,12 +247,14 @@ class TestAgentConfigNew:
+         )
+ 
+     def test_default_system_prompt_anchors_identity(self) -> None:
+-        """#540: the hardened wording must name OpenJarvis and explicitly
+-        deny the model's training identity so distilled models stop
+-        claiming to be Claude/ChatGPT/etc."""
++        """Patron kimligi: varsayilan istem asistanin adini, "Patron" hitabini
++        ve Turkceyi icermeli; egitimden gelen baska bir kimligi (Jarvis,
++        ChatGPT, Claude) kendi adi olarak sunmamasini istemeli."""
+         prompt = AgentConfig().default_system_prompt
+-        assert "OpenJarvis" in prompt
+-        assert "not Claude" in prompt
++        assert "PATRON" in prompt
++        assert "\"Patron\" diye hitap et" in prompt
++        assert "Türkçe" in prompt
++        assert "Jarvis" in prompt and "kendi adın olarak sunma" in prompt
+ 
+ 
+ class TestNestedEngineConfig:
+diff --git a/tests/core/test_preset_configs.py b/tests/core/test_preset_configs.py
+index 9dc5c65..dfa7ed9 100644
+--- a/tests/core/test_preset_configs.py
++++ b/tests/core/test_preset_configs.py
+@@ -1,6 +1,6 @@
+ """Smoke test: every shipped preset config must load cleanly.
+ 
+-Presets are installed via `jarvis init --preset <name>`, which copies
++Presets are installed via `patron init --preset <name>`, which copies
+ `configs/openjarvis/examples/<name>.toml` to `~/.openjarvis/config.toml`.
+ A preset that fails to parse via `load_config()` would break first-time
+ setup, so we validate the whole set on every commit.
+@@ -40,6 +40,6 @@ def test_preset_loads(preset_path: Path) -> None:
+     cfg = load_config(path=preset_path)
+     assert isinstance(cfg, JarvisConfig)
+     # A preset must at least name an engine and an agent — those are the two
+-    # slots `jarvis init` expects to be populated for a working first run.
++    # slots `patron init` expects to be populated for a working first run.
+     assert cfg.engine.default, f"{preset_path.stem}: engine.default is empty"
+     assert cfg.agent.default_agent, f"{preset_path.stem}: agent.default_agent is empty"
+diff --git a/tests/engine/test_apple_fm_engine.py b/tests/engine/test_apple_fm_engine.py
+index ecd7888..deb3c93 100644
+--- a/tests/engine/test_apple_fm_engine.py
++++ b/tests/engine/test_apple_fm_engine.py
+@@ -602,7 +602,7 @@ class TestAfmIsTreatedAsLocal:
+         assert _target_is_cloud("afm", "afm-3-core") is False
+ 
+     def test_image_privacy_guard_does_not_warn_for_afm(self):
+-        """`jarvis ask -i photo.png --engine afm` must not claim the image
++        """`patron ask -i photo.png --engine afm` must not claim the image
+         leaves the machine."""
+         from openjarvis.cli.ask import LOCAL_ENGINES
+ 
+diff --git a/tests/install/test_first_run.py b/tests/install/test_first_run.py
+index e83e50c..99ea725 100644
+--- a/tests/install/test_first_run.py
++++ b/tests/install/test_first_run.py
+@@ -15,7 +15,7 @@ def _ctx_with_invocation(name: str | None) -> MagicMock:
+ 
+ 
+ def test_passes_through_when_subcommand_present(tmp_openjarvis_home: Path) -> None:
+-    """If user typed `jarvis ask ...`, guard is a no-op."""
++    """If user typed `patron ask ...`, guard is a no-op."""
+     ctx = _ctx_with_invocation("ask")
+     result = _first_run.check_and_route(ctx)
+     assert result is None
+diff --git a/tests/learning/test_optimize_cmd.py b/tests/learning/test_optimize_cmd.py
+index 3b5025e..3ab9ed1 100644
+--- a/tests/learning/test_optimize_cmd.py
++++ b/tests/learning/test_optimize_cmd.py
+@@ -1,4 +1,4 @@
+-"""Smoke tests for ``jarvis optimize`` and ``jarvis feedback`` CLI commands,
++"""Smoke tests for ``patron optimize`` and ``jarvis feedback`` CLI commands,
+ plus unit tests for OptimizeConfig, new event types, and TraceStore.update_feedback.
+ """
+ 
+diff --git a/tests/mcp/test_loader.py b/tests/mcp/test_loader.py
+index 9e95702..b4d5505 100644
+--- a/tests/mcp/test_loader.py
++++ b/tests/mcp/test_loader.py
+@@ -1,7 +1,7 @@
+ """Regression tests for openjarvis.mcp.loader.load_mcp_tools_from_config.
+ 
+ Closes the gap that #461 surfaced — MCP tools were silently dropped on
+-`jarvis ask` and `jarvis serve` because neither path read
++`patron ask` and `patron serve` because neither path read
+ `config.tools.mcp.servers`. The loader is the shared helper they now
+ both call.
+ """
+diff --git a/tests/scheduler/test_digest_schedule.py b/tests/scheduler/test_digest_schedule.py
+index 6a75dbc..8e9688a 100644
+--- a/tests/scheduler/test_digest_schedule.py
++++ b/tests/scheduler/test_digest_schedule.py
+@@ -17,7 +17,7 @@ from openjarvis.cli.digest_cmd import digest
+ 
+ 
+ class TestDigestScheduleCLI:
+-    """Tests for the ``jarvis digest --schedule`` flag."""
++    """Tests for the ``patron digest --schedule`` flag."""
+ 
+     def test_schedule_show_status(self):
+         """``--schedule ""`` shows the current schedule from config."""
+diff --git a/tests/server/test_managed_agent_streaming.py b/tests/server/test_managed_agent_streaming.py
+index 143c7d3..de01fed 100644
+--- a/tests/server/test_managed_agent_streaming.py
++++ b/tests/server/test_managed_agent_streaming.py
+@@ -224,7 +224,7 @@ class TestBuildManagedSystemPrompt:
+     def test_matches_cli_builder_output(self, tmp_path):
+         """Parity check: the helper produces exactly what a directly-
+         constructed SystemPromptBuilder produces (same path the CLI uses),
+-        so streaming chat and `jarvis ask` assemble the prompt identically.
++        so streaming chat and `patron ask` assemble the prompt identically.
+         """
+         from openjarvis.core.config import MemoryFilesConfig, SystemPromptConfig
+         from openjarvis.prompt.builder import SystemPromptBuilder
+diff --git a/tests/server/test_routes.py b/tests/server/test_routes.py
+index 3e6ba4e..7a47b81 100644
+--- a/tests/server/test_routes.py
++++ b/tests/server/test_routes.py
+@@ -1353,7 +1353,7 @@ class TestIdentityPromptInjection:
+         """Regression: /v1/chat/completions previously injected only the bare
+         ``default_system_prompt`` blurb via a hand-rolled lookup, bypassing
+         ``SystemPromptBuilder`` entirely — so SOUL.md/MEMORY.md/USER.md
+-        persona files never applied to this path, unlike ``jarvis ask`` and
++        persona files never applied to this path, unlike ``patron ask`` and
+         the managed-agent routes. It must now build the full persona-aware
+         prompt so persona files apply everywhere identity grounding does.
+         """
+diff --git a/tests/skills/test_cli_install.py b/tests/skills/test_cli_install.py
+index c86e517..061dfbb 100644
+--- a/tests/skills/test_cli_install.py
++++ b/tests/skills/test_cli_install.py
+@@ -31,7 +31,7 @@ def _build_fake_hermes_cache(cache_root: Path) -> None:
+ 
+ class TestCliInstallE2E:
+     def test_install_hermes_skill_e2e(self, tmp_path: Path) -> None:
+-        """jarvis skill install hermes:research-skill installs to target dir."""
++        """patron skill install hermes:research-skill installs to target dir."""
+         from openjarvis.skills.sources.hermes import HermesResolver
+ 
+         cache = tmp_path / "hermes-cache"
+diff --git a/tests/telemetry/test_energy_wiring.py b/tests/telemetry/test_energy_wiring.py
+index 27ad5a3..e6b2d23 100644
+--- a/tests/telemetry/test_energy_wiring.py
++++ b/tests/telemetry/test_energy_wiring.py
+@@ -103,7 +103,7 @@ def _energy_config(tmp_path, gpu_metrics=True):
+     cfg.telemetry.energy_vendor = ""
+     cfg.telemetry.db_path = str(tmp_path / "telemetry.db")
+     # These tests exercise engine-level instrumentation, not agent dispatch.
+-    # `jarvis ask` (no --agent) now falls back to ``agent.default_agent``
++    # `patron ask` (no --agent) now falls back to ``agent.default_agent``
+     # which defaults to "simple", and conftest clears the registry per test.
+     # Opt out explicitly so the CLI uses direct-engine mode here.
+     cfg.agent.default_agent = ""
+diff --git a/tests/tools/test_knowledge_search.py b/tests/tools/test_knowledge_search.py
+index 97e7074..86482ba 100644
+--- a/tests/tools/test_knowledge_search.py
++++ b/tests/tools/test_knowledge_search.py
+@@ -110,7 +110,7 @@ class TestKnowledgeSearchTool:
+     def test_no_store_falls_back_to_default_store(self, tmp_path, monkeypatch):
+         """Built with no arguments, the tool searches the default store.
+ 
+-        The server, ``jarvis ask`` and the SDK instantiate registry tools
++        The server, ``patron ask`` and the SDK instantiate registry tools
+         without arguments, while Data Sources and uploads write to the
+         default ``KnowledgeStore()``. The tool used to answer "No knowledge
+         store configured." although the documents were there.
